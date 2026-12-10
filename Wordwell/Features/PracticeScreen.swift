@@ -95,13 +95,13 @@ struct PracticeScreen: View {
                         }
                     }
                     .buttonStyle(.plain)
-                }
-                Button(action: onStartReadingStudio) {
-                    WordwellListRow(title: "Reading Studio", detail: "Stories from your words") {
-                        Image(systemName: "book.pages")
+                    Button(action: onStartReadingStudio) {
+                        WordwellListRow(title: "Reading Studio", detail: "Stories from your words") {
+                            Image(systemName: "book.pages")
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
                 Button { if premium.consume(.practice) { onStartListening() } } label: {
                     WordwellListRow(title: "Listening", detail: "Hear words and choose what you heard") {
                         Image(systemName: "headphones")

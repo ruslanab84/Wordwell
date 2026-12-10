@@ -16,6 +16,7 @@ struct HomeScreen: View {
     @State private var savedCount = 0
     @State private var summary: PracticeSummary?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.aiDeviceStatus) private var aiStatus
 
     var body: some View {
         FeaturePage(title: "Verbalex", subtitle: "A place to meet new words") {
@@ -56,7 +57,7 @@ struct HomeScreen: View {
                 }
             }
             .buttonStyle(.plain)
-            if !reading.dueWords.isEmpty {
+            if aiStatus.showsAI && !reading.dueWords.isEmpty {
                 let due = reading.dueWords.count
                 Button(action: onReadingStudio) {
                     WordwellListRow(title: "Read your \(due) \(due == 1 ? "word" : "words")",
