@@ -61,7 +61,8 @@ final class ReadingStudioModel {
         task = Task { [weak self] in
             guard let self else { return }
             let result = await self.run(topic: topic, level: level, length: length, targets: targets)
-            if self.phase == .generating { self.phase = result }
+            // Only a still-current task may write phase: cancel() cancels it, so a stale one is skipped.
+            if !Task.isCancelled, self.phase == .generating { self.phase = result }
         }
     }
 
