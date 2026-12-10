@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import WordwellData
 import WordwellDomain
 
 extension Story {
@@ -47,5 +48,30 @@ extension Story {
         let ids = DueWordSelector.select(candidates: [("a", nil), ("a", nil), ("b", now.addingTimeInterval(-1))],
                                          weakIDs: [], now: now)
         #expect(ids == ["a", "b"])
+    }
+
+    @Test func storyRepositoryUpsertsListsNewestFirstAndDeletes() async throws {
+        let repo = try LocalStoryRepository(inMemory: true)
+        var old = Story.fixture(createdAt: .distantPast)
+        let new = Story.fixture(createdAt: .now)
+        try await repo.save(old)
+        try await repo.save(new)
+        old.isFavorite = true
+        try await repo.save(old)
+        let all = try await repo.all()
+        #expect(all.map(\.id) == [new.id, old.id])
+        #expect(all.last?.isFavorite == true)
+        try await repo.delete(id: new.id)
+        #expect(try await repo.story(id: new.id) == nil)
+        #expect(try await repo.all().count == 1)
+    }
+
+    @Test func storyRepositoryRoundTripsWordsAndQuestions() async throws {
+        let repo = try LocalStoryRepository(inMemory: true)
+        let story = Story.fixture(words: [.init(
+            lemma: "go", wordID: "go.v", contextMeaning: nil, paragraphIndex: 0,
+            sentence: "She went home.", surfaceForm: "went", isTarget: true, checkedAt: nil)])
+        try await repo.save(story)
+        #expect(try await repo.story(id: story.id) == story)
     }
 }
