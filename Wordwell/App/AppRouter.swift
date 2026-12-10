@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import WordwellData
 
@@ -26,6 +27,9 @@ enum AppRoute: Hashable {
     case collocationGroup(String)
     case progress
     case settings
+    case readingStudio
+    case storySetup(useDueWords: Bool)
+    case story(id: UUID)
 }
 
 @MainActor
@@ -41,13 +45,28 @@ final class AppRouter {
     var isSplit = false
 
     func openWord(id: String, fromRoot: Bool = false) {
-        let route = AppRoute.dictionaryEntry(wordID: id)
+        open(.dictionaryEntry(wordID: id), fromRoot: fromRoot)
+    }
+
+    /// Pushes onto the selected tab's stack.
+    func open(_ route: AppRoute, fromRoot: Bool = false) {
+        push(route, onto: currentPath, fromRoot: fromRoot)
+    }
+
+    /// Swaps the story setup screen for the finished story, so Back returns to Reading Studio.
+    func showStory(id: UUID) {
+        let path = currentPath
+        if case .storySetup = self[keyPath: path].last { self[keyPath: path].removeLast() }
+        self[keyPath: path].append(.story(id: id))
+    }
+
+    private var currentPath: ReferenceWritableKeyPath<AppRouter, [AppRoute]> {
         switch selection {
-        case .home: push(route, onto: \.homePath, fromRoot: fromRoot)
-        case .grammar: push(route, onto: \.grammarPath, fromRoot: fromRoot)
-        case .library: push(route, onto: \.libraryPath, fromRoot: fromRoot)
-        case .practice: push(route, onto: \.practicePath, fromRoot: fromRoot)
-        case .profile: push(route, onto: \.profilePath, fromRoot: fromRoot)
+        case .home: \.homePath
+        case .grammar: \.grammarPath
+        case .library: \.libraryPath
+        case .practice: \.practicePath
+        case .profile: \.profilePath
         }
     }
 
@@ -103,5 +122,10 @@ final class AppRouter {
     func startQuizMe() {
         selection = .practice
         push(.quizMe, onto: \.practicePath)
+    }
+
+    func openReadingStudio() {
+        selection = .practice
+        push(.readingStudio, onto: \.practicePath)
     }
 }

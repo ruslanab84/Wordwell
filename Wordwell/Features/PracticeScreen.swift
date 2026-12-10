@@ -14,6 +14,7 @@ struct PracticeScreen: View {
     let onStartConversation: () -> Void
     let onStartImproveSentence: () -> Void
     let onStartQuizMe: () -> Void
+    let onStartReadingStudio: () -> Void
     let onStartGrammar: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -95,6 +96,12 @@ struct PracticeScreen: View {
                     }
                     .buttonStyle(.plain)
                 }
+                Button(action: onStartReadingStudio) {
+                    WordwellListRow(title: "Reading Studio", detail: "Stories from your words") {
+                        Image(systemName: "book.pages")
+                    }
+                }
+                .buttonStyle(.plain)
                 Button { if premium.consume(.practice) { onStartListening() } } label: {
                     WordwellListRow(title: "Listening", detail: "Hear words and choose what you heard") {
                         Image(systemName: "headphones")

@@ -24,6 +24,8 @@ struct ContentView: View {
     private let conversation: (any ConversationService)?
     private let mistakeExplainer: (any MistakeExplainerService)?
     private let semanticSearch: (any SemanticSearchService)?
+    private let storyGenerator: any StoryGeneratorService
+    private let storyRepository: any StoryRepository
     private let speechRecognizer: OnDeviceSpeechRecognizer
     private let pronunciationPlayer: PronunciationPlayer
     private let dailyWordNotifications: DailyWordNotifications
@@ -43,6 +45,8 @@ struct ContentView: View {
         conversation = container.conversation
         mistakeExplainer = container.mistakeExplainer
         semanticSearch = container.semanticSearch
+        storyGenerator = container.storyGenerator
+        storyRepository = container.storyRepository
         speechRecognizer = container.speechRecognizer
         pronunciationPlayer = container.pronunciationPlayer
         dailyWordNotifications = DailyWordNotifications(dictionary: container.dictionaryRepository,
@@ -59,7 +63,9 @@ struct ContentView: View {
                                isLoadingFeaturedWord: isLoadingFeaturedWord, featuredReason: featuredReason,
                                onOpenWord: { router.openWord(id: $0, fromRoot: true) },
                                onSearch: { router.push(.search, onto: \.homePath) },
-                               onPractice: { router.selection = .practice })
+                               onPractice: { router.selection = .practice },
+                               reading: readingStudioModel(),
+                               onReadingStudio: { router.openReadingStudio() })
                 }
             }
             Tab("Grammar", systemImage: "text.book.closed", value: .grammar) {
@@ -87,6 +93,7 @@ struct ContentView: View {
                                    onStartConversation: { router.startConversation() },
                                    onStartImproveSentence: { router.startImproveSentence() },
                                    onStartQuizMe: { router.startQuizMe() },
+                                   onStartReadingStudio: { router.openReadingStudio() },
                                    onStartGrammar: {
                                        router.openGrammarLesson(id: GrammarProgressStore().nextLessonID(freeOnly: !premium.isPremium))
                                    })
@@ -192,6 +199,12 @@ struct ContentView: View {
         return nil
     }
 
+    /// Each screen keeps the first model it gets in `@State`; later ones are discarded.
+    private func readingStudioModel() -> ReadingStudioModel {
+        ReadingStudioModel(generator: storyGenerator, stories: storyRepository, library: libraryRepository,
+                           progress: progressRepository, dictionary: dictionaryRepository, settings: settingsRepository)
+    }
+
     @ViewBuilder
     private func routeDestination(_ route: AppRoute) -> some View {
         switch route {
@@ -252,6 +265,14 @@ struct ContentView: View {
         case .quizMe:
             QuizMeScreen(ai: aiService, dictionary: dictionaryRepository, progress: progressRepository,
                          settings: settingsRepository)
+        case .readingStudio:
+            ReadingStudioScreen(model: readingStudioModel(), stories: storyRepository) { router.open($0) }
+        case .storySetup(let useDueWords):
+            StorySetupScreen(useDueWords: useDueWords, model: readingStudioModel(), settings: settingsRepository) {
+                router.showStory(id: $0)
+            }
+        case .story(let id):
+            StoryReaderScreen(id: id, stories: storyRepository)
         case .progress:
             ProgressScreen(progress: progressRepository)
         case .settings:
