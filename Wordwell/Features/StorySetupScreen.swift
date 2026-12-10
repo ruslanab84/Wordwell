@@ -25,6 +25,10 @@ struct StorySetupScreen: View {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    private var canGenerate: Bool {
+        chosenTopic != nil && (!useDueWords || model.dueWordsLoaded)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: WordwellLayout.sectionGap) {
@@ -34,7 +38,7 @@ struct StorySetupScreen: View {
 
                 section("Topic")
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], alignment: .leading, spacing: 8) {
-                    ForEach(StoryTopic.catalog + [Self.custom], id: \.self) { name in
+                    ForEach([StoryTopic.any] + StoryTopic.catalog + [Self.custom], id: \.self) { name in
                         Button(name) { topic = name }
                             .buttonStyle(WordwellButtonStyle(topic == name ? .primary : .secondary))
                             .accessibilityAddTraits(topic == name ? .isSelected : [])
@@ -121,8 +125,8 @@ struct StorySetupScreen: View {
             }
             Button(model.phase == .error ? "Retry" : "Generate story", action: generate)
                 .buttonStyle(WordwellButtonStyle(.primary))
-                .disabled(chosenTopic == nil)
-                .opacity(chosenTopic == nil ? 0.5 : 1)
+                .disabled(!canGenerate)
+                .opacity(canGenerate ? 1 : 0.5)
         }
     }
 

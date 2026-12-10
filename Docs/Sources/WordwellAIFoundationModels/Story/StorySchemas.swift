@@ -5,7 +5,7 @@ import FoundationModels
 @available(iOS 26.0, macOS 26.0, *)
 @Generable
 struct GStoryWord {
-    @Guide(description: "The target word exactly as given in TARGET WORDS")
+    @Guide(description: "For a target word, exactly as given in TARGET WORDS; otherwise the word as used in the story")
     var lemma: String
     @Guide(description: "Short meaning of the word in this story context, in the required explanation language")
     var contextMeaning: String
@@ -33,7 +33,7 @@ struct GStory {
     var title: String
     @Guide(description: "The story as coherent paragraphs, each a few sentences")
     var paragraphs: [String]
-    @Guide(description: "One entry per target word used in the story")
+    @Guide(description: "An entry for every TARGET WORD (lemma exactly as given) plus up to 5 other useful words from the story")
     var vocabulary: [GStoryWord]
     @Guide(description: "Three to five comprehension questions", .count(3...5))
     var questions: [GStoryQuestion]

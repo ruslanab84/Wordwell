@@ -37,6 +37,8 @@ public enum StoryTopic {
         "Travel", "Everyday Life", "Work", "Technology", "Science", "History",
         "Culture", "Food", "Nature", "Business", "Mystery",
     ]
+    /// Chosen instead of a catalog topic; the story is saved as "Any" and the model picks the subject.
+    public static let any = "Any"
     public static let maxCustomLength = 200
 }
 

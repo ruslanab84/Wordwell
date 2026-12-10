@@ -12,6 +12,7 @@ final class ReadingStudioModel {
 
     private(set) var phase: Phase = .idle
     private(set) var dueWords: [WordEntry] = []
+    private(set) var dueWordsLoaded = false
 
     private let generator: any StoryGeneratorService
     private let stories: any StoryRepository
@@ -38,6 +39,7 @@ final class ReadingStudioModel {
     }
 
     func loadDueWords() async {
+        defer { dueWordsLoaded = true }
         guard let saved = try? await library.allSavedWords() else { return }
         var candidates: [(wordID: String, nextReviewAt: Date?)] = []
         for state in saved {
@@ -76,21 +78,28 @@ final class ReadingStudioModel {
         do {
             let profile = try await settings.profile()
             let aiLevel = WordwellAICore.CEFRLevel(rawValue: level.rawValue) ?? .b1
+            var seen = Set<String>()
+            let targets = targets.filter { seen.insert($0.lemma.lowercased()).inserted }
             let lemmas = targets.map(\.lemma)
             let request = StoryRequest(
-                topic: topic, level: aiLevel, wordRange: length.wordRange(for: level),
+                topic: topic == StoryTopic.any ? "any everyday topic of your choice" : topic, level: aiLevel, wordRange: length.wordRange(for: level),
                 targetLemmas: lemmas, explanationLanguageCode: profile.explanationLanguage)
             let generated = try await generator.generate(request)
             if Task.isCancelled { return .cancelled }
 
-            let vocabulary = generated.vocabulary.filter { !lemmas.contains($0.lemma) }
+            let meanings = Dictionary(
+                generated.vocabulary.map { ($0.lemma.lowercased(), $0.contextMeaning) },
+                uniquingKeysWith: { first, _ in first })
+            var taken = Set(lemmas.map { $0.lowercased() })
+            let vocabulary = generated.vocabulary.filter { taken.insert($0.lemma.lowercased()).inserted }
             let matches = StoryWordLocator.locate(
                 lemmas: lemmas + vocabulary.map(\.lemma), in: generated.paragraphs)
             var words: [StoryWord] = []
             for entry in targets {
                 guard let m = matches[entry.lemma] else { continue }
                 words.append(StoryWord(
-                    lemma: entry.lemma, wordID: entry.id, paragraphIndex: m.paragraphIndex,
+                    lemma: entry.lemma, wordID: entry.id, contextMeaning: meanings[entry.lemma.lowercased()],
+                    paragraphIndex: m.paragraphIndex,
                     sentence: m.sentence, surfaceForm: m.surfaceForm, isTarget: true))
             }
             for word in vocabulary {

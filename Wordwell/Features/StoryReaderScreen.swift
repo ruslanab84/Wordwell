@@ -66,7 +66,9 @@ struct StoryReaderScreen: View {
         var text = AttributedString(paragraph)
         for word in story.words where word.isTarget && word.paragraphIndex == index {
             guard let sentence = paragraph.range(of: word.sentence),
-                  let form = paragraph.range(of: word.surfaceForm, range: sentence),
+                  let form = paragraph.range(
+                      of: "\\b" + NSRegularExpression.escapedPattern(for: word.surfaceForm) + "\\b",
+                      options: .regularExpression, range: sentence) ?? paragraph.range(of: word.surfaceForm, range: sentence),
                   let range = Range(form, in: text) else { continue }
             text[range].underlineStyle = .single
         }

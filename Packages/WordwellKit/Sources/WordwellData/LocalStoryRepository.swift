@@ -42,7 +42,8 @@ public actor LocalStoryRepository: StoryRepository {
 
     public func all() throws -> [Story] {
         let records = try context.fetch(FetchDescriptor<StoryRecord>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)]))
-        return try records.map { try JSONDecoder().decode(Story.self, from: $0.payload) }
+        // One undecodable record must not empty the library.
+        return records.compactMap { try? JSONDecoder().decode(Story.self, from: $0.payload) }
     }
 
     public func story(id: UUID) throws -> Story? {
