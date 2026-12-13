@@ -9,10 +9,12 @@ struct StoryAudioBar: View {
     let voiceMissing: Bool
     @Binding var rate: Double
     @Binding var voiceID: String
-    let play: () -> Void
+    /// Called with `true` when the story finished, to start again from the beginning.
+    let play: (_ fromStart: Bool) -> Void
 
     private static let rates = [0.75, 1.0, 1.25]
-    @State private var voices = PronunciationPlayer.englishVoices()
+    /// Loaded once on appear; the bar is rebuilt on every spoken word.
+    @State private var voices: [(id: String, name: String, language: String)] = []
 
     private var state: PronunciationPlayer.State { isActive ? player.state : .idle }
 
@@ -42,7 +44,7 @@ struct StoryAudioBar: View {
                 .accessibilityLabel("Speed \(Self.label(rate))")
 
                 Menu {
-                    Picker("Voice", selection: $voiceID) {
+                    Picker("Voice", selection: knownVoiceID) {
                         Text("Default").tag("")
                         ForEach(voices, id: \.id) { Text("\($0.name) (\($0.language))").tag($0.id) }
                     }
@@ -62,13 +64,20 @@ struct StoryAudioBar: View {
         .padding(.vertical, 6)
         .background(WordwellColor.paper)
         .overlay(alignment: .top) { WordwellColor.border.frame(height: 1) }
+        .onAppear { if voices.isEmpty { voices = PronunciationPlayer.englishVoices() } }
+    }
+
+    /// A stored voice that is no longer installed shows as "Default" (speak falls back to the best voice too).
+    private var knownVoiceID: Binding<String> {
+        Binding(get: { voices.contains { $0.id == voiceID } ? voiceID : "" },
+                set: { voiceID = $0 })
     }
 
     private func toggle() {
         switch state {
         case .playing: player.pause()
         case .paused: player.resume()
-        case .idle, .finished: play()
+        case .idle, .finished: play(state == .finished)
         }
     }
 

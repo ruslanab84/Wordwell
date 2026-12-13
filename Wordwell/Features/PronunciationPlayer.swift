@@ -70,10 +70,10 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         return true
     }
 
-    /// Installed English voices, sorted by language, then name.
+    /// Installed English voices (novelty voices excluded), sorted by language, then name.
     static func englishVoices() -> [(id: String, name: String, language: String)] {
         AVSpeechSynthesisVoice.speechVoices()
-            .filter { $0.language.hasPrefix("en") }
+            .filter { $0.language.hasPrefix("en") && !$0.voiceTraits.contains(.isNoveltyVoice) }
             .sorted { ($0.language, $0.name) < ($1.language, $1.name) }
             .map { (id: $0.identifier, name: $0.name, language: $0.language) }
     }

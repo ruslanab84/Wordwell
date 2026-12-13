@@ -137,9 +137,10 @@ struct StoryReaderScreen: View {
                         .font(WordwellType.meta)
                         .foregroundStyle(WordwellColor.secondaryText)
                 }
+                let highlight = highlight
                 VStack(alignment: .leading, spacing: WordwellLayout.sectionGap) {
                     ForEach(texts.indices, id: \.self) { index in
-                        Text(displayText(index))
+                        Text(displayText(index, highlight: highlight))
                             .font(WordwellType.storyBody(scale: fontScale))
                             .lineSpacing(lineSpacing)
                             .foregroundStyle(WordwellColor.ink)
@@ -171,7 +172,7 @@ struct StoryReaderScreen: View {
         .tint(WordwellColor.ink)
         .safeAreaInset(edge: .bottom) {
             StoryAudioBar(player: player, isActive: audioActive, voiceMissing: voiceMissing,
-                          rate: $rate, voiceID: $voiceID) { speak(from: position ?? 0) }
+                          rate: $rate, voiceID: $voiceID) { fromStart in speak(from: fromStart ? 0 : position ?? 0) }
         }
         .environment(\.openURL, OpenURLAction { url in
             openWord(url)
@@ -187,7 +188,7 @@ struct StoryReaderScreen: View {
     }
 
     /// Cached paragraph text, with the spoken fragment's background added on a copy (no re-tokenizing).
-    private func displayText(_ index: Int) -> AttributedString {
+    private func displayText(_ index: Int, highlight: (paragraph: Int, range: NSRange)?) -> AttributedString {
         guard let highlight, highlight.paragraph == index,
               let range = Range(highlight.range, in: texts[index]) else { return texts[index] }
         var text = texts[index]
