@@ -44,6 +44,14 @@ struct ReadingStudioScreen: View {
                     }
                 }
 
+                if let current = library.filter({ $0.status == .inProgress }).max(by: { $0.updatedAt < $1.updatedAt }) {
+                    Button { onOpen(.story(id: current.id)) } label: {
+                        WordwellListRow(title: "Continue reading", detail: current.title) {
+                            Image(systemName: "book")
+                        }
+                    }
+                }
+
                 Text("My Library")
                     .font(WordwellType.cardHeadline)
                     .foregroundStyle(WordwellColor.ink)

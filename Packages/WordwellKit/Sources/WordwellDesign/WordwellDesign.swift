@@ -89,6 +89,12 @@ public enum WordwellType {
         .custom("Fraunces", size: size, relativeTo: textStyle).weight(weight)
     }
 
+    /// Story reader body text; `scale` is the reader's font-size setting.
+    // ponytail: Libre Baskerville is not bundled; Work Sans per design.md until it is.
+    public static func storyBody(scale: Double) -> Font {
+        workSans(18 * scale, relativeTo: .body)
+    }
+
     public static func workSans(
         _ size: CGFloat,
         weight: Font.Weight = .regular,

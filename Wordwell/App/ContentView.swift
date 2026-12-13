@@ -272,7 +272,8 @@ struct ContentView: View {
                 router.showStory(id: $0)
             }
         case .story(let id):
-            StoryReaderScreen(id: id, stories: storyRepository)
+            StoryReaderScreen(id: id, stories: storyRepository, dictionary: dictionaryRepository,
+                              library: libraryRepository, settings: settingsRepository, player: pronunciationPlayer)
         case .progress:
             ProgressScreen(progress: progressRepository)
         case .settings:
