@@ -128,4 +128,6 @@ import WordwellDomain
     #expect(try await repository.entry(lemma: "run", partOfSpeech: .noun)?.partOfSpeech == .noun)
     // No interjection "run" -> falls back to the lemma's first entry.
     #expect(try await repository.entry(lemma: "run", partOfSpeech: .interjection) != nil)
+    // Concrete type must not resolve to the protocol default.
+    #expect(try await LocalDictionaryRepository().entry(lemma: "run", partOfSpeech: .verb)?.partOfSpeech == .verb)
 }

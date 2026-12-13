@@ -85,7 +85,7 @@ public actor LocalDictionaryRepository: DictionaryRepository {
         )
     }
 
-    public func entry(lemma: String, partOfSpeech: PartOfSpeech) throws -> WordEntry? {
+    public func entry(lemma: String, partOfSpeech: PartOfSpeech) async throws -> WordEntry? {
         try entry(
             sql: "SELECT payload FROM entries WHERE word_key = ? AND pos = ? ORDER BY id LIMIT 1",
             key: lemma.lowercased(), partOfSpeech.rawValue
