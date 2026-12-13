@@ -27,6 +27,13 @@ struct StoryReaderScreen: View {
     @AppStorage("reader.fontScale") private var fontScale = 1.0
     @AppStorage("reader.lineSpacing") private var lineSpacingSetting = "regular"
     @AppStorage("reader.theme") private var theme = "system"
+    @AppStorage("reader.voiceID") private var voiceID = ""
+    @AppStorage("reader.rate") private var rate = 1.0
+    /// True while the shared player speaks this story; the word card may take the player over.
+    @State private var audioActive = false
+    /// UTF-16 start of the spoken text within `paragraphs.joined(separator: "\n\n")`.
+    @State private var spokenOffset = 0
+    @State private var voiceMissing = false
     @ScaledMetric(relativeTo: .body) private var compactSpacing = 4.0
     @ScaledMetric(relativeTo: .body) private var regularSpacing = 8.0
     @ScaledMetric(relativeTo: .body) private var relaxedSpacing = 12.0
@@ -100,7 +107,18 @@ struct StoryReaderScreen: View {
         .environment(\.colorScheme, colorScheme ?? inheritedColorScheme)
         .toolbarColorScheme(colorScheme, for: .navigationBar)
         .task { await load() }
-        .onDisappear { savePosition() }
+        .onDisappear {
+            savePosition()
+            stopAudio()
+        }
+        // The card shares the player; its Listen would replace the story, so the story stops and Play restarts here.
+        .onChange(of: wordModel.card != nil) { _, open in if open { stopAudio() } }
+        .onChange(of: rate) { restartIfSpeaking() }
+        .onChange(of: voiceID) { restartIfSpeaking() }
+        .onChange(of: highlight?.paragraph) { _, paragraph in
+            guard let paragraph else { return }
+            withAnimation { position = paragraph }
+        }
     }
 
     private func reader(_ story: Story) -> some View {
@@ -121,7 +139,7 @@ struct StoryReaderScreen: View {
                 }
                 VStack(alignment: .leading, spacing: WordwellLayout.sectionGap) {
                     ForEach(texts.indices, id: \.self) { index in
-                        Text(texts[index])
+                        Text(displayText(index))
                             .font(WordwellType.storyBody(scale: fontScale))
                             .lineSpacing(lineSpacing)
                             .foregroundStyle(WordwellColor.ink)
@@ -151,10 +169,49 @@ struct StoryReaderScreen: View {
         .onAppear { position = story.readingParagraph.map { min($0, story.paragraphs.count - 1) } }
         .onChange(of: position) { savePosition() }
         .tint(WordwellColor.ink)
+        .safeAreaInset(edge: .bottom) {
+            StoryAudioBar(player: player, isActive: audioActive, voiceMissing: voiceMissing,
+                          rate: $rate, voiceID: $voiceID) { speak(from: position ?? 0) }
+        }
         .environment(\.openURL, OpenURLAction { url in
             openWord(url)
             return .handled
         })
+    }
+
+    /// The paragraph and local range being spoken now, mapped from the player's range in the spoken text.
+    private var highlight: (paragraph: Int, range: NSRange)? {
+        guard audioActive, let story, let spoken = player.spokenRange else { return nil }
+        return StoryReading.locate(spoken: NSRange(location: spoken.location + spokenOffset, length: spoken.length),
+                                   in: story.paragraphs)
+    }
+
+    /// Cached paragraph text, with the spoken fragment's background added on a copy (no re-tokenizing).
+    private func displayText(_ index: Int) -> AttributedString {
+        guard let highlight, highlight.paragraph == index,
+              let range = Range(highlight.range, in: texts[index]) else { return texts[index] }
+        var text = texts[index]
+        text[range].backgroundColor = WordwellColor.border
+        return text
+    }
+
+    private func speak(from paragraph: Int) {
+        guard let story, story.paragraphs.indices.contains(paragraph) else { return }
+        let text = story.paragraphs[paragraph...].joined(separator: "\n\n")
+        spokenOffset = story.paragraphs[..<paragraph].reduce(0) { $0 + ($1 as NSString).length + 2 }
+        audioActive = player.speak(text, variant: variant, rateMultiplier: rate, voiceIdentifier: voiceID.isEmpty ? nil : voiceID)
+        voiceMissing = !audioActive
+    }
+
+    private func restartIfSpeaking() {
+        guard audioActive, player.state == .playing || player.state == .paused else { return }
+        speak(from: highlight?.paragraph ?? position ?? 0)
+    }
+
+    private func stopAudio() {
+        guard audioActive else { return }
+        audioActive = false
+        player.stop()
     }
 
     private func load() async {

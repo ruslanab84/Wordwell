@@ -10,6 +10,8 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
     private(set) var state: State = .idle
     /// Fraction of the current utterance already spoken, 0...1.
     private(set) var progress = 0.0
+    /// The range of the current utterance being spoken now; nil when nothing is.
+    private(set) var spokenRange: NSRange?
 
     @ObservationIgnored private let synthesizer = AVSpeechSynthesizer()
     @ObservationIgnored private var current: ObjectIdentifier?
@@ -42,9 +44,16 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
 
     @discardableResult
     func speak(_ text: String, variant: EnglishVariant) -> Bool {
+        speak(text, variant: variant, rateMultiplier: 1, voiceIdentifier: nil)
+    }
+
+    /// Speaks at `0.45 × rateMultiplier` with the given installed voice, else the variant's best voice; false if none.
+    @discardableResult
+    func speak(_ text: String, variant: EnglishVariant, rateMultiplier: Double, voiceIdentifier: String?) -> Bool {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         let language = variant == .uk ? "en-GB" : "en-US"
-        guard let voice = Self.bestVoice(language: language) else { return false }
+        guard let voice = voiceIdentifier.flatMap(AVSpeechSynthesisVoice.init(identifier:))
+                ?? Self.bestVoice(language: language) else { return false }
         synthesizer.stopSpeaking(at: .immediate)
         // Recorder leaves the shared session in .record; default ambient also obeys the silent switch.
         let session = AVAudioSession.sharedInstance()
@@ -52,12 +61,21 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         try? session.setActive(true)
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
-        utterance.rate = 0.45
+        utterance.rate = Float(0.45 * rateMultiplier)
         current = ObjectIdentifier(utterance)
         progress = 0
+        spokenRange = nil
         state = .playing
         synthesizer.speak(utterance)
         return true
+    }
+
+    /// Installed English voices, sorted by language, then name.
+    static func englishVoices() -> [(id: String, name: String, language: String)] {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.hasPrefix("en") }
+            .sorted { ($0.language, $0.name) < ($1.language, $1.name) }
+            .map { (id: $0.identifier, name: $0.name, language: $0.language) }
     }
 
     func pause() {
@@ -75,6 +93,7 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         synthesizer.stopSpeaking(at: .immediate)
         state = .idle
         progress = 0
+        spokenRange = nil
         releaseSession()
     }
 
@@ -99,7 +118,9 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         let total = max(1, utterance.speechString.utf16.count)
         let fraction = Double(range.location + range.length) / Double(total)
         Task { @MainActor in
-            if current == id { progress = min(1, fraction) }
+            guard current == id else { return }
+            progress = min(1, fraction)
+            spokenRange = range
         }
     }
 
@@ -108,6 +129,7 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         Task { @MainActor in
             guard current == id else { return }
             progress = 1
+            spokenRange = nil
             state = .finished
             releaseSession()
         }
@@ -131,6 +153,7 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
             current = nil
             state = .idle
             progress = 0
+            spokenRange = nil
         }
     }
 }
