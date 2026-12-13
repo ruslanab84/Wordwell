@@ -20,6 +20,8 @@ struct StoryReaderScreen: View {
     @State private var reachedEnd = false
     @State private var variant: EnglishVariant = .us
     @State private var showsSettings = false
+    /// Position and completion saves run one after another, each writing the latest story.
+    @State private var saveTask: Task<Void, Never>?
     @Environment(\.colorScheme) private var inheritedColorScheme
 
     @AppStorage("reader.fontScale") private var fontScale = 1.0
@@ -125,14 +127,17 @@ struct StoryReaderScreen: View {
                             .foregroundStyle(WordwellColor.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .id(index)
-                            .onScrollVisibilityChange(threshold: 0.5) { visible in
-                                guard index == texts.count - 1 else { return }
-                                reachedEnd = visible
-                                if visible { markCompleted() }
-                            }
                     }
                 }
                 .scrollTargetLayout()
+                // End-of-story sentinel: a tall last paragraph (AX5, large reader scale) may never be half visible.
+                Color.clear
+                    .frame(height: 1)
+                    .accessibilityHidden(true)
+                    .onScrollVisibilityChange { visible in
+                        reachedEnd = visible
+                        if visible { markCompleted() }
+                    }
                 if !story.missingTargetLemmas.isEmpty {
                     WordwellBodyText("These words didn't make it into the story and stay due: "
                                      + story.missingTargetLemmas.joined(separator: ", "), secondary: true)
@@ -202,7 +207,15 @@ struct StoryReaderScreen: View {
         current.readingParagraph = position
         current.updatedAt = .now
         story = current
-        Task { try? await stories.save(current) }
+        persist()
+    }
+
+    private func persist() {
+        let previous = saveTask
+        saveTask = Task {
+            await previous?.value
+            if let story { try? await stories.save(story) }
+        }
     }
 
     private func markCompleted() {
@@ -210,6 +223,6 @@ struct StoryReaderScreen: View {
         current.status = .completed
         current.updatedAt = .now
         story = current
-        Task { try? await stories.save(current) }
+        persist()
     }
 }

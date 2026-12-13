@@ -24,6 +24,8 @@ final class ReaderWordModel {
     @ObservationIgnored private let library: any WordLibraryRepository
     @ObservationIgnored private let stories: any StoryRepository
     @ObservationIgnored private var story: Story?
+    /// Bumped per tap so a slower lookup for an earlier tap can't replace the newer card.
+    @ObservationIgnored private var openGeneration = 0
 
     init(dictionary: any DictionaryRepository, library: any WordLibraryRepository, stories: any StoryRepository) {
         self.dictionary = dictionary
@@ -32,6 +34,8 @@ final class ReaderWordModel {
     }
 
     func open(token: StoryToken, paragraphIndex: Int, story: Story) async {
+        openGeneration += 1
+        let generation = openGeneration
         let storyWord = StoryReading.storyWord(at: token.offset, paragraphIndex: paragraphIndex, in: story)
         var entry: WordEntry?
         if let id = storyWord?.wordID { entry = try? await dictionary.entry(id: id) }
@@ -49,6 +53,7 @@ final class ReaderWordModel {
         var isSaved = storyWord?.savedAt != nil
         if !isSaved, let entry { isSaved = (try? await library.state(for: entry.id)) != nil }
 
+        guard generation == openGeneration else { return }
         self.story = story
         saveError = nil
         card = ReaderWordCardState(
@@ -63,6 +68,7 @@ final class ReaderWordModel {
     }
 
     func close() {
+        openGeneration += 1
         card = nil
         story = nil
     }
