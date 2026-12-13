@@ -86,4 +86,67 @@ extension Story {
         try await repo.save(story)
         #expect(try await repo.story(id: story.id) == story)
     }
+
+    @Test func tapInsideMultiWordTargetResolvesToTarget() {
+        let paragraph = "He gave up the plan quickly."
+        let story = Story.fixture(paragraphs: [paragraph], words: [
+            StoryWord(lemma: "give up", contextMeaning: "перестал", paragraphIndex: 0,
+                      sentence: paragraph, surfaceForm: "gave up", isTarget: true)])
+        let gave = (paragraph as NSString).range(of: "gave").location
+        let up = (paragraph as NSString).range(of: "up").location
+        #expect(StoryReading.storyWord(at: gave, paragraphIndex: 0, in: story)?.lemma == "give up")
+        #expect(StoryReading.storyWord(at: up, paragraphIndex: 0, in: story)?.lemma == "give up")
+        #expect(StoryReading.storyWord(at: 0, paragraphIndex: 0, in: story) == nil)
+    }
+
+    @Test func tapDoesNotMatchInsideAnotherWord() {
+        let paragraph = "It was a great day to eat outside."
+        let story = Story.fixture(paragraphs: [paragraph], words: [
+            StoryWord(lemma: "eat", paragraphIndex: 0, sentence: paragraph, surfaceForm: "eat", isTarget: true)])
+        let great = (paragraph as NSString).range(of: "great").location + 2
+        #expect(StoryReading.storyWord(at: great, paragraphIndex: 0, in: story) == nil)
+    }
+
+    @Test func rangeOfFormPrefersWholeWord() {
+        let paragraph = "It was a great day to eat outside."
+        let word = StoryWord(lemma: "eat", paragraphIndex: 0, sentence: paragraph, surfaceForm: "eat", isTarget: true)
+        #expect(StoryReading.range(of: word, in: paragraph) == NSRange(location: (paragraph as NSString).range(of: "eat outside").location, length: 3))
+        let missing = StoryWord(lemma: "x", paragraphIndex: 0, sentence: "Nope.", surfaceForm: "x", isTarget: true)
+        #expect(StoryReading.range(of: missing, in: paragraph) == nil)
+    }
+
+    @Test func sentenceContainingOffset() {
+        let paragraph = "First one. Second one here! Third?"
+        let offset = (paragraph as NSString).range(of: "here").location
+        #expect(StoryReading.sentence(containing: offset, in: paragraph) == "Second one here!")
+    }
+
+    @Test func markSavedUpdatesExistingOrAppends() {
+        let now = Date(timeIntervalSince1970: 100)
+        let base = Story.fixture(paragraphs: ["A dog ran."], words: [
+            StoryWord(lemma: "Run", paragraphIndex: 0, sentence: "A dog ran.", surfaceForm: "ran", isTarget: true)])
+        let updated = StoryReading.markSaved(in: base, lemma: "run", wordID: "run-v", paragraphIndex: 0,
+                                             sentence: "A dog ran.", surfaceForm: "ran", now: now)
+        #expect(updated.words.count == 1)
+        #expect(updated.words[0].wordID == "run-v" && updated.words[0].savedAt == now && updated.words[0].isTarget)
+        let appended = StoryReading.markSaved(in: base, lemma: "dog", wordID: "dog-n", paragraphIndex: 0,
+                                              sentence: "A dog ran.", surfaceForm: "dog", now: now)
+        #expect(appended.words.count == 2)
+        #expect(appended.words[1].isTarget == false && appended.words[1].savedAt == now)
+    }
+
+    @Test func exampleWrittenOnlyWhenEmpty() {
+        let own = UserWordState(wordID: "x", personalExample: "My own.")
+        #expect(StoryReading.withExampleIfEmpty(own, sentence: "From story.").personalExample == "My own.")
+        let blank = UserWordState(wordID: "x", personalExample: "  ")
+        #expect(StoryReading.withExampleIfEmpty(blank, sentence: "From story.").personalExample == "From story.")
+    }
+
+    @Test func spokenRangeMapsToParagraph() {
+        let paragraphs = ["Hello there.", "Second para."]
+        let joined = paragraphs.joined(separator: "\n\n") as NSString
+        let r = StoryReading.locate(spoken: joined.range(of: "Second"), in: paragraphs)
+        #expect(r?.paragraph == 1 && r?.range == NSRange(location: 0, length: 6))
+        #expect(StoryReading.locate(spoken: NSRange(location: 12, length: 2), in: paragraphs) == nil)
+    }
 }
