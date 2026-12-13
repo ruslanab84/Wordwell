@@ -18,5 +18,14 @@ final class StoryTokenizerTests: XCTestCase {
         }
     }
 
+    func test_tokens_offsetsAfterSurrogatePair() throws {
+        let text = "🙂 Café went."
+        let token = try XCTUnwrap(StoryTokenizer.tokens(in: text).first { $0.surface == "went" })
+        let characterOffset = text.distance(from: text.startIndex, to: try XCTUnwrap(text.range(of: "went")).lowerBound)
+        XCTAssertGreaterThan(token.offset, characterOffset)
+        let range = try XCTUnwrap(Range(NSRange(location: token.offset, length: token.length), in: text))
+        XCTAssertEqual(String(text[range]), "went")
+    }
+
     func test_tokens_emptyParagraph() { XCTAssertTrue(StoryTokenizer.tokens(in: "  ").isEmpty) }
 }

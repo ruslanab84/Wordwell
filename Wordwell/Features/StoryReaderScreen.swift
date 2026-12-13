@@ -44,7 +44,7 @@ struct StoryReaderScreen: View {
         self.stories = stories
         self.settings = settings
         self.player = player
-        _wordModel = State(initialValue: ReaderWordModel(dictionary: dictionary, library: library, stories: stories))
+        _wordModel = State(initialValue: ReaderWordModel(dictionary: dictionary, library: library))
     }
 
     private var lineSpacing: CGFloat {
@@ -96,10 +96,7 @@ struct StoryReaderScreen: View {
                 .preferredColorScheme(colorScheme)
         }
         .sheet(isPresented: Binding(get: { wordModel.card != nil }, set: { if !$0 { wordModel.close() } })) {
-            ReaderWordCard(model: wordModel, variant: variant, player: player) { updated in
-                story = updated
-                rebuildTexts()
-            }
+            ReaderWordCard(model: wordModel, variant: variant, player: player) { saved in applySaved(saved) }
             .presentationDetents([.medium, .large])
             .preferredColorScheme(colorScheme)
         }
@@ -204,8 +201,9 @@ struct StoryReaderScreen: View {
         voiceMissing = !audioActive
     }
 
+    /// Paused: the new rate/voice simply applies on the next Play.
     private func restartIfSpeaking() {
-        guard audioActive, player.state == .playing || player.state == .paused else { return }
+        guard audioActive, player.state == .playing else { return }
         speak(from: highlight?.paragraph ?? position ?? 0)
     }
 
@@ -265,6 +263,16 @@ struct StoryReaderScreen: View {
         current.readingParagraph = position
         current.updatedAt = .now
         story = current
+        persist()
+    }
+
+    /// Marks the saved word on the current story, so every Story write starts from the latest state.
+    private func applySaved(_ saved: ReaderSavedWord) {
+        guard let current = story else { return }
+        story = StoryReading.markSaved(
+            in: current, lemma: saved.lemma, wordID: saved.wordID, paragraphIndex: saved.paragraphIndex,
+            sentence: saved.sentence, surfaceForm: saved.surfaceForm, now: .now)
+        rebuildTexts()
         persist()
     }
 

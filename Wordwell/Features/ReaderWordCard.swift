@@ -7,7 +7,7 @@ struct ReaderWordCard: View {
     let model: ReaderWordModel
     let variant: EnglishVariant
     let player: PronunciationPlayer
-    let onSaved: (Story) -> Void
+    let onSaved: (ReaderSavedWord) -> Void
 
     @State private var isSaving = false
     @State private var voiceUnavailable = false
