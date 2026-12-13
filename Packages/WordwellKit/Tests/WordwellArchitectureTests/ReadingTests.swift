@@ -19,6 +19,18 @@ extension Story {
 }
 
 @Suite struct ReadingTests {
+    @Test func storyDecodesWithoutPlan2Fields() throws {
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Story.fixture(words: [
+            StoryWord(lemma: "go", paragraphIndex: 0, sentence: "She went home.", surfaceForm: "went", isTarget: true)]))) as! [String: Any]
+        json.removeValue(forKey: "readingParagraph")
+        var words = json["words"] as! [[String: Any]]
+        for i in words.indices { words[i].removeValue(forKey: "savedAt") }
+        json["words"] = words
+        let story = try JSONDecoder().decode(Story.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(story.readingParagraph == nil)
+        #expect(story.words.allSatisfy { $0.savedAt == nil })
+    }
+
     @Test func storyLengthRangesMatchSpec() {
         #expect(StoryLength.short.wordRange(for: .a1) == 60...90)
         #expect(StoryLength.medium.wordRange(for: .b2) == 220...320)

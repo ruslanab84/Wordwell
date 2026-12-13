@@ -121,3 +121,11 @@ import WordwellDomain
     let sense = try JSONDecoder().decode(DefinitionSense.self, from: Data(json.utf8))
     #expect(sense.examples == ["plain", "quoted"])
 }
+
+@Test func entryByLemmaAndPartOfSpeech() async throws {
+    let repository: any DictionaryRepository = try LocalDictionaryRepository()
+    #expect(try await repository.entry(lemma: "run", partOfSpeech: .verb)?.partOfSpeech == .verb)
+    #expect(try await repository.entry(lemma: "run", partOfSpeech: .noun)?.partOfSpeech == .noun)
+    // No interjection "run" -> falls back to the lemma's first entry.
+    #expect(try await repository.entry(lemma: "run", partOfSpeech: .interjection) != nil)
+}

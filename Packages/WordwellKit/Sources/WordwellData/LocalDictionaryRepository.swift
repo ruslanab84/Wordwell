@@ -85,6 +85,13 @@ public actor LocalDictionaryRepository: DictionaryRepository {
         )
     }
 
+    public func entry(lemma: String, partOfSpeech: PartOfSpeech) throws -> WordEntry? {
+        try entry(
+            sql: "SELECT payload FROM entries WHERE word_key = ? AND pos = ? ORDER BY id LIMIT 1",
+            key: lemma.lowercased(), partOfSpeech.rawValue
+        ) ?? entry(lemma: lemma)
+    }
+
     // A topic's words are curated, so only the default pool needs the length / a-z filter.
     private static func poolFilter(_ ids: [String]?) -> String {
         guard let ids else { return "word NOT GLOB '*[^a-z]*' AND length(word) BETWEEN 4 AND 10" }
@@ -136,8 +143,8 @@ public actor LocalDictionaryRepository: DictionaryRepository {
         return entries
     }
 
-    private func entry(sql: String, key: String) throws -> WordEntry? {
-        let payloads = try rows(sql, strings: [key]) { Self.string($0, 0) }
+    private func entry(sql: String, key: String...) throws -> WordEntry? {
+        let payloads = try rows(sql, strings: key) { Self.string($0, 0) }
         guard let payload = payloads.first, let data = payload.data(using: .utf8) else { return nil }
         do { return try JSONDecoder().decode(WordEntry.self, from: data) }
         catch { throw DictionaryRepositoryError.invalidDatabase }

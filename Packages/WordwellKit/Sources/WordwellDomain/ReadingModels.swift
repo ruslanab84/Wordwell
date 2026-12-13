@@ -51,11 +51,13 @@ public struct StoryWord: Codable, Hashable, Sendable {
     public var surfaceForm: String
     public var isTarget: Bool
     public var checkedAt: Date?
+    /// When the reader saved this word to the dictionary while reading; nil = not saved.
+    public var savedAt: Date?
 
     public init(
         lemma: String, wordID: String? = nil, contextMeaning: String? = nil,
         paragraphIndex: Int, sentence: String, surfaceForm: String,
-        isTarget: Bool, checkedAt: Date? = nil
+        isTarget: Bool, checkedAt: Date? = nil, savedAt: Date? = nil
     ) {
         self.lemma = lemma
         self.wordID = wordID
@@ -65,6 +67,7 @@ public struct StoryWord: Codable, Hashable, Sendable {
         self.surfaceForm = surfaceForm
         self.isTarget = isTarget
         self.checkedAt = checkedAt
+        self.savedAt = savedAt
     }
 }
 
@@ -97,12 +100,15 @@ public struct Story: Identifiable, Codable, Hashable, Sendable {
     public let createdAt: Date
     public var updatedAt: Date
     public var generationVersion: String
+    /// Paragraph the reader stopped at; nil = start.
+    public var readingParagraph: Int?
 
     public init(
         id: UUID, title: String, topic: String, level: CEFRLevel, length: StoryLength,
         paragraphs: [String], words: [StoryWord], questions: [StoryComprehensionQuestion],
         missingTargetLemmas: [String], status: StoryStatus, isFavorite: Bool,
-        createdAt: Date, updatedAt: Date, generationVersion: String
+        createdAt: Date, updatedAt: Date, generationVersion: String,
+        readingParagraph: Int? = nil
     ) {
         self.id = id
         self.title = title
@@ -118,6 +124,7 @@ public struct Story: Identifiable, Codable, Hashable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.generationVersion = generationVersion
+        self.readingParagraph = readingParagraph
     }
 
     /// Whitespace-separated tokens across all paragraphs.
