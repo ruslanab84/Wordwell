@@ -149,4 +149,22 @@ extension Story {
         #expect(r?.paragraph == 1 && r?.range == NSRange(location: 0, length: 6))
         #expect(StoryReading.locate(spoken: NSRange(location: 12, length: 2), in: paragraphs) == nil)
     }
+
+    @Test func sentenceKeepsAbbreviations() {
+        let paragraph = "I met Mr. Smith at 5 p.m. today. He left."
+        let offset = (paragraph as NSString).range(of: "Smith").location
+        #expect(StoryReading.sentence(containing: offset, in: paragraph) == "I met Mr. Smith at 5 p.m. today.")
+        let he = (paragraph as NSString).range(of: "left").location
+        #expect(StoryReading.sentence(containing: he, in: paragraph) == "He left.")
+    }
+
+    @Test func markSavedPreservesExistingFields() {
+        let t0 = Date(timeIntervalSince1970: 1), t1 = Date(timeIntervalSince1970: 2), t2 = Date(timeIntervalSince1970: 3)
+        let base = Story.fixture(paragraphs: ["A dog ran."], words: [
+            StoryWord(lemma: "run", wordID: "run-n", contextMeaning: "x", paragraphIndex: 0,
+                      sentence: "A dog ran.", surfaceForm: "ran", isTarget: false, checkedAt: t1, savedAt: t0)])
+        let w = StoryReading.markSaved(in: base, lemma: "run", wordID: "run-v", paragraphIndex: 0,
+                                       sentence: "A dog ran.", surfaceForm: "ran", now: t2).words[0]
+        #expect(w.wordID == "run-n" && w.savedAt == t0 && w.contextMeaning == "x" && w.checkedAt == t1 && !w.isTarget)
+    }
 }

@@ -25,16 +25,31 @@ public enum StoryReading {
         }
     }
 
+    private static let abbreviations: Set<String> = [
+        "mr.", "mrs.", "ms.", "dr.", "st.", "prof.", "jr.", "sr.", "p.m.", "a.m.", "e.g.", "i.e.", "etc.", "vs.",
+    ]
+
     /// Trimmed sentence of `paragraph` containing the UTF-16 `offset`; the whole paragraph if none matches.
+    /// `.bySentences` splits after abbreviations, so a fragment ending in one is merged into the next.
+    // ponytail: "etc." / "p.m." that truly end a sentence merge with the next one; upgrade to a smarter splitter if it matters.
     public static func sentence(containing offset: Int, in paragraph: String) -> String {
-        var found: String?
-        paragraph.enumerateSubstrings(in: paragraph.startIndex..<paragraph.endIndex, options: .bySentences) { sub, _, enclosing, stop in
-            if NSRange(enclosing, in: paragraph).contains(offset) {
-                found = sub
-                stop = true
+        var pieces: [(range: NSRange, text: String)] = []
+        paragraph.enumerateSubstrings(in: paragraph.startIndex..<paragraph.endIndex, options: .bySentences) { sub, _, enclosing, _ in
+            let r = NSRange(enclosing, in: paragraph)
+            let text = String(paragraph[enclosing])
+            if let last = pieces.last, endsWithAbbreviation(last.text) {
+                pieces[pieces.count - 1] = (NSRange(location: last.range.location, length: last.range.length + r.length), last.text + text)
+            } else {
+                pieces.append((r, text))
             }
         }
-        return (found ?? paragraph).trimmingCharacters(in: .whitespacesAndNewlines)
+        let hit = pieces.first { $0.range.contains(offset) }?.text ?? paragraph
+        return hit.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func endsWithAbbreviation(_ text: String) -> Bool {
+        guard let token = text.split(whereSeparator: \.isWhitespace).last else { return false }
+        return abbreviations.contains(token.lowercased())
     }
 
     /// Marks the word saved: updates the story word with the same lemma (case-insensitive) or appends a non-target one.
