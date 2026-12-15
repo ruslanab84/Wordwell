@@ -55,7 +55,13 @@ public actor LocalStoryRepository: StoryRepository {
         var story = try JSONDecoder().decode(Story.self, from: record.payload)
         let result = change(&story)
         record.payload = try JSONEncoder().encode(story)
-        try context.save()
+        do {
+            try context.save()
+        } catch {
+            // Otherwise the next read would see a change that was reported as failed.
+            context.rollback()
+            throw error
+        }
         return result
     }
 

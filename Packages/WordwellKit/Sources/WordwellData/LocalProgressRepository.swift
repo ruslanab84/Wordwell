@@ -143,6 +143,9 @@ public actor LocalProgressRepository: ProgressRepository {
     }
 
     public func recordQuizAnswer(_ event: QuizAnswerEvent) throws {
+        // Own context: after a failed save the insert stays pending, even past rollback(),
+        // and the shared context would write it together with the retried answer.
+        let context = ModelContext(context.container)
         context.insert(QuizAnswerRecord(event))
         try context.save()
     }

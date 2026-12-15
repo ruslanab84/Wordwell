@@ -30,6 +30,7 @@ enum AppRoute: Hashable {
     case readingStudio
     case storySetup(useDueWords: Bool)
     case story(id: UUID)
+    case storyQuiz(id: UUID)
 }
 
 @MainActor

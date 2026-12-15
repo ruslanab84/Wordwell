@@ -9,6 +9,7 @@ struct StoryReaderScreen: View {
     let stories: any StoryRepository
     let settings: any LearningSettingsRepository
     let player: PronunciationPlayer
+    let onQuiz: () -> Void
 
     @State private var wordModel: ReaderWordModel
     @State private var story: Story?
@@ -23,6 +24,8 @@ struct StoryReaderScreen: View {
     @State private var showsSettings = false
     /// Position, completion and word-save edits run one after another.
     @State private var saveTask: Task<Void, Never>?
+    /// Cleared when the reader disappears, so a late save can't push the quiz over another screen.
+    @State private var openingQuiz = false
     @Environment(\.colorScheme) private var inheritedColorScheme
 
     @AppStorage("reader.fontScale") private var fontScale = 1.0
@@ -42,11 +45,13 @@ struct StoryReaderScreen: View {
     @ScaledMetric(relativeTo: .body) private var relaxedSpacing = 12.0
 
     init(id: UUID, stories: any StoryRepository, dictionary: any DictionaryRepository,
-         library: any WordLibraryRepository, settings: any LearningSettingsRepository, player: PronunciationPlayer) {
+         library: any WordLibraryRepository, settings: any LearningSettingsRepository, player: PronunciationPlayer,
+         onQuiz: @escaping () -> Void) {
         self.id = id
         self.stories = stories
         self.settings = settings
         self.player = player
+        self.onQuiz = onQuiz
         _wordModel = State(initialValue: ReaderWordModel(dictionary: dictionary, library: library))
     }
 
@@ -110,6 +115,7 @@ struct StoryReaderScreen: View {
         .toolbarColorScheme(colorScheme, for: .navigationBar)
         .task { await load() }
         .onDisappear {
+            openingQuiz = false
             savePosition()
             stopAudio()
         }
@@ -167,6 +173,8 @@ struct StoryReaderScreen: View {
                     Label("Completed", systemImage: "checkmark")
                         .font(WordwellType.meta)
                         .foregroundStyle(WordwellColor.secondaryText)
+                    Button("Take the quiz", action: openQuiz)
+                        .buttonStyle(WordwellButtonStyle(.primary))
                 } else if reachedEnd {
                     Button("Finish story", action: markCompleted)
                         .buttonStyle(WordwellButtonStyle(.primary))
@@ -334,6 +342,16 @@ struct StoryReaderScreen: View {
         saveTask = Task {
             await previous?.value
             _ = try? await stories.update(id: id, edit)
+        }
+    }
+
+    /// Waits for pending edits, so the quiz sees the words saved a moment ago.
+    private func openQuiz() {
+        guard !openingQuiz else { return }
+        openingQuiz = true
+        Task {
+            await saveTask?.value
+            if openingQuiz { onQuiz() }
         }
     }
 

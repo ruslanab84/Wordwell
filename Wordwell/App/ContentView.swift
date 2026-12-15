@@ -273,7 +273,13 @@ struct ContentView: View {
             }
         case .story(let id):
             StoryReaderScreen(id: id, stories: storyRepository, dictionary: dictionaryRepository,
-                              library: libraryRepository, settings: settingsRepository, player: pronunciationPlayer)
+                              library: libraryRepository, settings: settingsRepository, player: pronunciationPlayer) {
+                router.open(.storyQuiz(id: id))
+            }
+        case .storyQuiz(let id):
+            StoryQuizScreen(model: StoryQuizModel(
+                id: id, stories: storyRepository, progress: progressRepository, library: libraryRepository,
+                dictionary: dictionaryRepository, commonWords: CommonWordsCatalog.load()))
         case .progress:
             ProgressScreen(progress: progressRepository)
         case .settings:
