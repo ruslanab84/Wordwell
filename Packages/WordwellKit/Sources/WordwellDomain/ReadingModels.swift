@@ -85,6 +85,37 @@ public struct StoryComprehensionQuestion: Codable, Hashable, Sendable {
     }
 }
 
+public struct StoryWordResult: Codable, Hashable, Sendable {
+    public var wordID: String
+    public var lemma: String
+    public var isCorrect: Bool
+    /// False = practice: the word had already been checked in this story.
+    public var isCounted: Bool
+
+    public init(wordID: String, lemma: String, isCorrect: Bool, isCounted: Bool) {
+        self.wordID = wordID
+        self.lemma = lemma
+        self.isCorrect = isCorrect
+        self.isCounted = isCounted
+    }
+}
+
+public struct StoryQuizAttempt: Identifiable, Codable, Hashable, Sendable {
+    public let id: UUID
+    public var completedAt: Date
+    public var comprehensionCorrect: Int
+    public var comprehensionTotal: Int
+    public var words: [StoryWordResult]
+
+    public init(id: UUID, completedAt: Date, comprehensionCorrect: Int, comprehensionTotal: Int, words: [StoryWordResult]) {
+        self.id = id
+        self.completedAt = completedAt
+        self.comprehensionCorrect = comprehensionCorrect
+        self.comprehensionTotal = comprehensionTotal
+        self.words = words
+    }
+}
+
 public struct Story: Identifiable, Codable, Hashable, Sendable {
     public let id: UUID
     public var title: String
@@ -102,13 +133,15 @@ public struct Story: Identifiable, Codable, Hashable, Sendable {
     public var generationVersion: String
     /// Paragraph the reader stopped at; nil = start.
     public var readingParagraph: Int?
+    /// Finished quiz runs; nil = none yet.
+    public var attempts: [StoryQuizAttempt]?
 
     public init(
         id: UUID, title: String, topic: String, level: CEFRLevel, length: StoryLength,
         paragraphs: [String], words: [StoryWord], questions: [StoryComprehensionQuestion],
         missingTargetLemmas: [String], status: StoryStatus, isFavorite: Bool,
         createdAt: Date, updatedAt: Date, generationVersion: String,
-        readingParagraph: Int? = nil
+        readingParagraph: Int? = nil, attempts: [StoryQuizAttempt]? = nil
     ) {
         self.id = id
         self.title = title
@@ -125,6 +158,7 @@ public struct Story: Identifiable, Codable, Hashable, Sendable {
         self.updatedAt = updatedAt
         self.generationVersion = generationVersion
         self.readingParagraph = readingParagraph
+        self.attempts = attempts
     }
 
     /// Whitespace-separated tokens across all paragraphs.
@@ -139,6 +173,9 @@ public protocol StoryRepository: Sendable {
     func all() async throws -> [Story]
     func story(id: UUID) async throws -> Story?
     func delete(id: UUID) async throws
+    /// Reads, changes and saves the story in one step, so screens never overwrite each other with stale copies.
+    /// Returns nil when the story doesn't exist.
+    func update<T: Sendable>(id: UUID, _ change: @Sendable (inout Story) -> T) async throws -> T?
 }
 
 public enum DueWordSelector {

@@ -52,13 +52,16 @@ public enum StoryReading {
         return abbreviations.contains(token.lowercased())
     }
 
-    /// Marks the word saved: updates the story word with the same lemma (case-insensitive) or appends a non-target one.
+    /// Marks the word saved: updates the story word with the same lemma (case-insensitive) whose wordID is nil or the same,
+    /// or appends a non-target one (another part of speech stays a separate word).
     public static func markSaved(
         in story: Story, lemma: String, wordID: String, paragraphIndex: Int,
         sentence: String, surfaceForm: String, now: Date
     ) -> Story {
         var story = story
-        if let i = story.words.firstIndex(where: { $0.lemma.caseInsensitiveCompare(lemma) == .orderedSame }) {
+        if let i = story.words.firstIndex(where: {
+            $0.lemma.caseInsensitiveCompare(lemma) == .orderedSame && ($0.wordID == nil || $0.wordID == wordID)
+        }) {
             if story.words[i].wordID == nil { story.words[i].wordID = wordID }
             if story.words[i].savedAt == nil { story.words[i].savedAt = now }
         } else {

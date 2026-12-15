@@ -21,7 +21,7 @@ struct StoryReaderScreen: View {
     @State private var scrolledDown = false
     @State private var variant: EnglishVariant = .us
     @State private var showsSettings = false
-    /// Position and completion saves run one after another, each writing the latest story.
+    /// Position, completion and word-save edits run one after another.
     @State private var saveTask: Task<Void, Never>?
     @Environment(\.colorScheme) private var inheritedColorScheme
 
@@ -259,9 +259,14 @@ struct StoryReaderScreen: View {
         variant = (try? await settings.profile())?.preferredEnglishVariant ?? .us
         guard var found = try? await stories.story(id: id) else { loaded = true; return }
         if found.status == .new {
-            found.status = .inProgress
-            found.updatedAt = .now
-            try? await stories.save(found)
+            let now = Date.now
+            let edit: @Sendable (inout Story) -> Void = {
+                guard $0.status == .new else { return }
+                $0.status = .inProgress
+                $0.updatedAt = now
+            }
+            edit(&found)
+            _ = try? await stories.update(id: id, edit)
         }
         tokens = found.paragraphs.map(StoryTokenizer.tokens(in:))
         story = found
@@ -300,36 +305,44 @@ struct StoryReaderScreen: View {
     }
 
     private func savePosition() {
-        guard var current = story, let position, current.readingParagraph != position else { return }
-        current.readingParagraph = position
-        current.updatedAt = .now
-        story = current
-        persist()
+        guard let position, story?.readingParagraph != position else { return }
+        let now = Date.now
+        change {
+            $0.readingParagraph = position
+            $0.updatedAt = now
+        }
     }
 
     /// Marks the saved word on the current story, so every Story write starts from the latest state.
     private func applySaved(_ saved: ReaderSavedWord) {
-        guard let current = story else { return }
-        story = StoryReading.markSaved(
-            in: current, lemma: saved.lemma, wordID: saved.wordID, paragraphIndex: saved.paragraphIndex,
-            sentence: saved.sentence, surfaceForm: saved.surfaceForm, now: .now)
+        let now = Date.now
+        change {
+            $0 = StoryReading.markSaved(
+                in: $0, lemma: saved.lemma, wordID: saved.wordID, paragraphIndex: saved.paragraphIndex,
+                sentence: saved.sentence, surfaceForm: saved.surfaceForm, now: now)
+        }
         rebuildTexts()
-        persist()
     }
 
-    private func persist() {
+    /// Applies `edit` to the shown story and, in order after earlier saves, to the stored one, which may hold newer quiz results.
+    private func change(_ edit: @escaping @Sendable (inout Story) -> Void) {
+        guard var current = story else { return }
+        edit(&current)
+        story = current
         let previous = saveTask
+        let id = id, stories = stories
         saveTask = Task {
             await previous?.value
-            if let story { try? await stories.save(story) }
+            _ = try? await stories.update(id: id, edit)
         }
     }
 
     private func markCompleted() {
-        guard var current = story, current.status != .completed else { return }
-        current.status = .completed
-        current.updatedAt = .now
-        story = current
-        persist()
+        guard story?.status != .completed, story != nil else { return }
+        let now = Date.now
+        change {
+            $0.status = .completed
+            $0.updatedAt = now
+        }
     }
 }

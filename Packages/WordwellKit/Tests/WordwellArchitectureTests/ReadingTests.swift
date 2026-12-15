@@ -163,8 +163,41 @@ extension Story {
         let base = Story.fixture(paragraphs: ["A dog ran."], words: [
             StoryWord(lemma: "run", wordID: "run-n", contextMeaning: "x", paragraphIndex: 0,
                       sentence: "A dog ran.", surfaceForm: "ran", isTarget: false, checkedAt: t1, savedAt: t0)])
-        let w = StoryReading.markSaved(in: base, lemma: "run", wordID: "run-v", paragraphIndex: 0,
+        let w = StoryReading.markSaved(in: base, lemma: "run", wordID: "run-n", paragraphIndex: 0,
                                        sentence: "A dog ran.", surfaceForm: "ran", now: t2).words[0]
         #expect(w.wordID == "run-n" && w.savedAt == t0 && w.contextMeaning == "x" && w.checkedAt == t1 && !w.isTarget)
+    }
+
+    @Test func updateKeepsChangesFromOtherScreens() async throws {
+        let stories = try LocalStoryRepository(inMemory: true)
+        let story = Story.fixture(words: [StoryWord(lemma: "go", wordID: "go-v", paragraphIndex: 0,
+            sentence: "She went home.", surfaceForm: "went", isTarget: true)])
+        try await stories.save(story)
+        _ = try await stories.update(id: story.id) { $0.words[0].checkedAt = Date(timeIntervalSince1970: 5) }
+        _ = try await stories.update(id: story.id) { $0.readingParagraph = 0 }
+        let saved = try #require(try await stories.story(id: story.id))
+        #expect(saved.words[0].checkedAt == Date(timeIntervalSince1970: 5) && saved.readingParagraph == 0)
+    }
+
+    @Test func updateReturnsNilForMissingStory() async throws {
+        let stories = try LocalStoryRepository(inMemory: true)
+        #expect(try await stories.update(id: UUID()) { $0.title } == nil)
+        #expect(try await stories.all().isEmpty)
+    }
+
+    @Test func storyDecodesWithoutAttempts() throws {
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Story.fixture())) as! [String: Any]
+        json.removeValue(forKey: "attempts")
+        let story = try JSONDecoder().decode(Story.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(story.attempts == nil)
+    }
+
+    @Test func markSavedKeepsAnotherPartOfSpeechSeparate() {
+        let base = Story.fixture(paragraphs: ["They run. A run is fun."], words: [
+            StoryWord(lemma: "run", wordID: "run-v", paragraphIndex: 0, sentence: "They run.", surfaceForm: "run", isTarget: true)])
+        let saved = StoryReading.markSaved(in: base, lemma: "run", wordID: "run-n", paragraphIndex: 0,
+                                           sentence: "A run is fun.", surfaceForm: "run", now: .now)
+        #expect(saved.words.map(\.wordID) == ["run-v", "run-n"])
+        #expect(saved.words[0].savedAt == nil && saved.words[1].savedAt != nil)
     }
 }

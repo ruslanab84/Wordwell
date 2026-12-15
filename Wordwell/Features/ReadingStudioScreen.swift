@@ -160,10 +160,13 @@ struct ReadingStudioScreen: View {
     }
 
     private func toggleFavorite(_ story: Story) async {
-        var updated = story
-        updated.isFavorite.toggle()
-        updated.updatedAt = .now
-        guard (try? await stories.save(updated)) != nil else { return }
+        let now = Date.now
+        let favorite = !story.isFavorite
+        guard let updated = try? await stories.update(id: story.id, { (stored: inout Story) -> Story in
+            stored.isFavorite = favorite
+            stored.updatedAt = now
+            return stored
+        }) else { return }
         if let index = library.firstIndex(where: { $0.id == story.id }) { library[index] = updated }
     }
 

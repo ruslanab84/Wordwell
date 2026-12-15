@@ -50,6 +50,15 @@ public actor LocalStoryRepository: StoryRepository {
         try record(id: id).map { try JSONDecoder().decode(Story.self, from: $0.payload) }
     }
 
+    public func update<T: Sendable>(id: UUID, _ change: @Sendable (inout Story) -> T) throws -> T? {
+        guard let record = try record(id: id) else { return nil }
+        var story = try JSONDecoder().decode(Story.self, from: record.payload)
+        let result = change(&story)
+        record.payload = try JSONEncoder().encode(story)
+        try context.save()
+        return result
+    }
+
     public func delete(id: UUID) throws {
         if let record = try record(id: id) {
             context.delete(record)
@@ -70,4 +79,7 @@ public struct UnavailableStoryRepository: StoryRepository {
     public func all() throws -> [Story] { throw StoryRepositoryError.unavailable }
     public func story(id: UUID) throws -> Story? { throw StoryRepositoryError.unavailable }
     public func delete(id: UUID) throws { throw StoryRepositoryError.unavailable }
+    public func update<T: Sendable>(id: UUID, _ change: @Sendable (inout Story) -> T) throws -> T? {
+        throw StoryRepositoryError.unavailable
+    }
 }
