@@ -9,6 +9,7 @@ struct ReadingStudioScreen: View {
     /// A List adds its own disclosure chevron to NavigationLinks, so rows open routes through this instead.
     let onOpen: (AppRoute) -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var library: [Story] = []
     @State private var query = ""
     @State private var level: WordwellDomain.CEFRLevel?
@@ -60,7 +61,10 @@ struct ReadingStudioScreen: View {
 
                 statsLine
 
-                HStack {
+                // Side by side the two menus wrap their labels, which the row does not account for.
+                let filters = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                filters {
                     Picker("Level", selection: $level) {
                         Text("All levels").tag(WordwellDomain.CEFRLevel?.none)
                         ForEach(WordwellDomain.CEFRLevel.allCases, id: \.self) {
@@ -73,13 +77,11 @@ struct ReadingStudioScreen: View {
                             Text($0.label).tag(StoryStatus?.some($0))
                         }
                     }
-                    Spacer()
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .pickerStyle(.menu)
                 .labelsHidden()
                 .font(WordwellType.meta)
-                // Menu pickers do not report their grown height to the List row at accessibility sizes.
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
 
                 if library.isEmpty {
                     WordwellBodyText("Stories you create are saved here to read again, even offline.", secondary: true)
@@ -146,17 +148,18 @@ struct ReadingStudioScreen: View {
     }
 
     private func row(_ story: Story) -> some View {
-        HStack(spacing: 12) {
+        let result = result(story)
+        return HStack(spacing: 12) {
             // A tap gesture rather than a Button: a Button here swallows the row's swipe-to-delete.
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(story.title)
                         .font(WordwellType.body)
                         .foregroundStyle(WordwellColor.ink)
-                    Text("\(story.level.rawValue) · \(story.topic) · \(story.status.label)" + (result(story).map { " · \($0.shown)" } ?? ""))
+                    Text("\(story.level.rawValue) · \(story.topic) · \(story.status.label)" + (result.map { " · \($0.shown)" } ?? ""))
                         .font(WordwellType.meta)
                         .foregroundStyle(WordwellColor.secondaryText)
-                        .accessibilityLabel("\(story.level.rawValue), \(story.topic), \(story.status.label)" + (result(story).map { ", \($0.spoken)" } ?? ""))
+                        .accessibilityLabel("\(story.level.rawValue), \(story.topic), \(story.status.label)" + (result.map { ", \($0.spoken)" } ?? ""))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
