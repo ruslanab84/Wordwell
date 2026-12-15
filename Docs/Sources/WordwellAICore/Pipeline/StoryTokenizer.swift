@@ -25,7 +25,9 @@ public enum StoryTokenizer {
         ) { classTag, range in
             let surface = String(paragraph[range])
             let ns = NSRange(range, in: paragraph)
-            let lemma = tagger.tag(at: range.lowerBound, unit: .word, scheme: .lemma).0?.rawValue
+            let previous = result.last.map { ($0.surface, $0.lexicalClass.map(NLTag.init(rawValue:))) }
+            let lemma = IrregularVerbs.baseForm(of: surface, lexicalClass: classTag, after: previous)
+                ?? tagger.tag(at: range.lowerBound, unit: .word, scheme: .lemma).0?.rawValue
             result.append(StoryToken(
                 offset: ns.location, length: ns.length, surface: surface,
                 lemma: (lemma ?? surface).lowercased(), lexicalClass: classTag?.rawValue))

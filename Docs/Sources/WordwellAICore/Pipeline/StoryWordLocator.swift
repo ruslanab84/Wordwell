@@ -49,15 +49,20 @@ public enum StoryWordLocator {
     }
 
     private static func tokens(in sentence: String) -> [Token] {
-        let tagger = NLTagger(tagSchemes: [.lemma])
+        let tagger = NLTagger(tagSchemes: [.lemma, .lexicalClass])
         tagger.string = sentence
         var result: [Token] = []
+        var previous: (word: String, lexicalClass: NLTag?)?
         tagger.enumerateTags(
             in: sentence.startIndex..<sentence.endIndex, unit: .word, scheme: .lemma,
             options: [.omitPunctuation, .omitWhitespace]
         ) { tag, range in
-            var keys: Set<String> = [sentence[range].lowercased()]
-            if let lemma = tag?.rawValue { keys.insert(lemma.lowercased()) }
+            let surface = String(sentence[range])
+            let lexicalClass = tagger.tag(at: range.lowerBound, unit: .word, scheme: .lexicalClass).0
+            let irregular = IrregularVerbs.baseForm(of: surface, lexicalClass: lexicalClass, after: previous)
+            previous = (surface, lexicalClass)
+            var keys: Set<String> = [surface.lowercased()]
+            if let lemma = irregular ?? tag?.rawValue { keys.insert(lemma.lowercased()) }
             result.append(Token(range: range, keys: keys))
             return true
         }

@@ -36,4 +36,12 @@ final class StoryWordLocatorTests: XCTestCase {
         XCTAssertEqual(m?.sentence, "She went home.")
         XCTAssertTrue(m!.sentence.contains(m!.surfaceForm))
     }
+
+    func test_findsIrregularVerbForms() {
+        let found = StoryWordLocator.locate(
+            lemmas: ["see", "break", "brake"], in: ["She saw a lantern. Then he broke the cup."])
+        XCTAssertEqual(found["see"]?.surfaceForm, "saw")
+        XCTAssertEqual(found["break"]?.surfaceForm, "broke")
+        XCTAssertNil(found["brake"])
+    }
 }

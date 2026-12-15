@@ -28,4 +28,24 @@ final class StoryTokenizerTests: XCTestCase {
     }
 
     func test_tokens_emptyParagraph() { XCTAssertTrue(StoryTokenizer.tokens(in: "  ").isEmpty) }
+
+    private func lemma(of word: String, in text: String) -> String? {
+        StoryTokenizer.tokens(in: text).first { $0.surface == word }?.lemma
+    }
+
+    func test_tokens_irregularVerbsGetTheirBaseForm() {
+        XCTAssertEqual(lemma(of: "saw", in: "At the corner she saw a small lantern."), "see")
+        XCTAssertEqual(lemma(of: "felt", in: "She felt ready for it."), "feel")
+        XCTAssertEqual(lemma(of: "found", in: "He had found the key."), "find")
+        XCTAssertEqual(lemma(of: "rose", in: "The sun rose early."), "rise")
+        XCTAssertEqual(lemma(of: "broke", in: "Then he broke the cup."), "break")
+    }
+
+    func test_tokens_keepWordsThatOnlyLookIrregular() {
+        XCTAssertEqual(lemma(of: "saw", in: "He cut the wood with a saw."), "saw")
+        XCTAssertEqual(lemma(of: "rose", in: "She gave him a red rose."), "rose")
+        XCTAssertEqual(lemma(of: "rose", in: "Here is a small rose for Mia."), "rose")
+        XCTAssertEqual(lemma(of: "ground", in: "The leaves lay on the ground."), "ground")
+        XCTAssertEqual(lemma(of: "found", in: "They want to found a company."), "found")
+    }
 }
