@@ -54,8 +54,8 @@ struct StoryQuizScreen: View {
                     header(part: "Understanding", text: question.question)
                 case .word(let question):
                     header(part: "Your words", text: question.prompt)
-                    WordwellBodyText("Meaning: \(question.hint)", secondary: true)
-                        .accessibilityLabel(spoken("Meaning: \(question.hint)"))
+                    WordwellBodyText("One meaning: \(question.hint)", secondary: true)
+                        .accessibilityLabel(spoken("One meaning: \(question.hint)"))
                     if model.alreadyCounted.contains(question.wordID) {
                         WordwellBodyText("Practice only — already counted", secondary: true)
                     }
@@ -66,8 +66,7 @@ struct StoryQuizScreen: View {
                 }
 
                 if let selected = model.selected {
-                    Text(selected == item.correctIndex
-                         ? "Correct" : "The correct answer is \(item.options[item.correctIndex]).")
+                    Text(feedback(selected, of: item))
                         .font(WordwellType.body)
                         .foregroundStyle(WordwellColor.ink)
                         .accessibilityAddTraits(.updatesFrequently)
@@ -84,6 +83,16 @@ struct StoryQuizScreen: View {
             .padding(WordwellLayout.screenPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // Announced rather than focused, so VoiceOver users hear the result without losing their place.
+        .onChange(of: model.selected) { _, selected in
+            if let selected { AccessibilityNotification.Announcement(feedback(selected, of: item)).post() }
+        }
+    }
+
+    private func feedback(_ selected: Int, of item: StoryQuizModel.Question) -> String {
+        if selected == item.correctIndex { return "Correct" }
+        let answer = item.options[item.correctIndex]
+        return "The correct answer is \(answer)" + (".!?".contains(answer.last ?? " ") ? "" : ".")
     }
 
     @ViewBuilder
@@ -175,11 +184,9 @@ struct StoryQuizScreen: View {
             ForEach(words, id: \.wordID) { word in
                 VStack(alignment: .leading, spacing: 3) {
                     WordwellBodyText(word.lemma)
-                    if let date = model.nextReviews[word.wordID] {
-                        Text(dueText(date))
-                            .font(WordwellType.meta)
-                            .foregroundStyle(WordwellColor.secondaryText)
-                    }
+                    Text(model.nextReviews[word.wordID].map(dueText) ?? "Review date unavailable")
+                        .font(WordwellType.meta)
+                        .foregroundStyle(WordwellColor.secondaryText)
                 }
                 .accessibilityElement(children: .combine)
             }

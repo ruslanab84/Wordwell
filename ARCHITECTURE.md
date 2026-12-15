@@ -49,6 +49,13 @@ The existing Fraunces/Work Sans files and basic tokens are isolated in `Wordwell
 - **UI:** `GrammarScreen.swift` in the app target holds the category list, level filter, lesson search, the common-mistakes index, lesson detail with practice, and the on-device "Explain with AI" action (`GrammarAI` in `Docs/`). `AppRoute.grammarLesson(id:)` opens a lesson from other tabs.
 - **Tests:** `GrammarTests` in `WordwellArchitectureTests` check catalog integrity (ids, counts, CEFR order, related ids), exercise validity (answer index, distinct options), mistake completeness, and the progress store. They cannot judge whether the English in an exercise is correct.
 
+## Reading Studio
+
+- **Layers:** story, quiz and stats rules (`StoryQuiz`, `StoryStats`, first-answer logic) are pure code in `WordwellDomain`. `LocalStoryRepository` in `WordwellData` stores stories. The reader, library and quiz screens and `StoryQuizModel` live in the app target and receive only contracts.
+- **`StoryRepository.update(id:_:)`:** an atomic read-modify-write. The reader, library and quiz all edit the same story (reading position, favorite, `checkedAt`, attempts), so each applies its own change through `update` instead of saving a stale copy.
+- **First answer counts:** the first answer to a word in a story is recorded in the progress history and moves its review schedule; it is claimed by setting `StoryWord.checkedAt`, and released again if recording fails. Later answers are practice only. Comprehension questions never touch the schedule. The quiz calls no AI and spends no quota.
+- **Attempts:** finished quiz runs are stored inside the `Story` (`attempts`, optional, so older stories decode unchanged). Deleting a story deletes its attempts, not the recorded answers. The library stats come from `StoryStats(stories:)`.
+
 ## Ordered phases
 
 1. Architecture (this foundation)

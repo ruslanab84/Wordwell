@@ -58,6 +58,8 @@ struct ReadingStudioScreen: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 8)
 
+                statsLine
+
                 HStack {
                     Picker("Level", selection: $level) {
                         Text("All levels").tag(WordwellDomain.CEFRLevel?.none)
@@ -76,6 +78,8 @@ struct ReadingStudioScreen: View {
                 .pickerStyle(.menu)
                 .labelsHidden()
                 .font(WordwellType.meta)
+                // Menu pickers do not report their grown height to the List row at accessibility sizes.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
 
                 if library.isEmpty {
                     WordwellBodyText("Stories you create are saved here to read again, even offline.", secondary: true)
@@ -120,6 +124,27 @@ struct ReadingStudioScreen: View {
         }
     }
 
+    /// Comprehension result of the first attempt; nil when there was none or it had no understanding questions.
+    private func result(_ story: Story) -> (shown: String, spoken: String)? {
+        guard let first = story.attempts?.first, first.comprehensionTotal > 0 else { return nil }
+        return ("\(first.comprehensionCorrect)/\(first.comprehensionTotal)",
+                "\(first.comprehensionCorrect) of \(first.comprehensionTotal) correct")
+    }
+
+    @ViewBuilder
+    private var statsLine: some View {
+        let stats = StoryStats(stories: library)
+        if stats.storiesCompleted > 0 {
+            let parts = [stats.storiesCompleted == 1 ? "1 story" : "\(stats.storiesCompleted) stories",
+                         stats.wordsRead == 1 ? "1 word read" : "\(stats.wordsRead) words read"]
+                + (stats.comprehensionPercent.map { ["\($0)% understood"] } ?? [])
+            Text(parts.joined(separator: " · "))
+                .font(WordwellType.meta)
+                .foregroundStyle(WordwellColor.secondaryText)
+                .accessibilityLabel(parts.joined(separator: ", "))
+        }
+    }
+
     private func row(_ story: Story) -> some View {
         HStack(spacing: 12) {
             // A tap gesture rather than a Button: a Button here swallows the row's swipe-to-delete.
@@ -128,10 +153,10 @@ struct ReadingStudioScreen: View {
                     Text(story.title)
                         .font(WordwellType.body)
                         .foregroundStyle(WordwellColor.ink)
-                    Text("\(story.level.rawValue) · \(story.topic) · \(story.status.label)")
+                    Text("\(story.level.rawValue) · \(story.topic) · \(story.status.label)" + (result(story).map { " · \($0.shown)" } ?? ""))
                         .font(WordwellType.meta)
                         .foregroundStyle(WordwellColor.secondaryText)
-                        .lineLimit(1)
+                        .accessibilityLabel("\(story.level.rawValue), \(story.topic), \(story.status.label)" + (result(story).map { ", \($0.spoken)" } ?? ""))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
