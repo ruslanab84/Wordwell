@@ -71,7 +71,7 @@ public enum DeterministicPractice {
             + (other.cefrLevel != nil && other.cefrLevel == entry.cefrLevel ? 1 : 0)
     }
 
-    static func maskingHeadword(in definition: String, word: String) -> String {
+    private static func maskingHeadword(in definition: String, word: String) -> String {
         definition.replacingOccurrences(
             of: "\\b\(NSRegularExpression.escapedPattern(for: word))\\b",
             with: "____", options: [.regularExpression, .caseInsensitive]

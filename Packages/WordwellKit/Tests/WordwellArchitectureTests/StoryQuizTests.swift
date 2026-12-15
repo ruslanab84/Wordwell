@@ -26,6 +26,48 @@ import WordwellDomain
         #expect(q.options[q.correctIndex] == "lantern")
         #expect(!q.options.contains("run") && !q.options.contains("lamp"))
         #expect(q.hint == "a light in a case")
+        #expect(q.options.filter { $0 != "lantern" } == ["book", "river", "garden"])
+    }
+
+    @Test func distractorsSkipCaseDuplicatesAndSentenceWords() throws {
+        let messy = ["Lantern", "LAMP", "book", "BOOK", "Saw", "river", "garden", "family"]
+            .map { StoryWordOption(word: $0, partOfSpeech: .noun) }
+        let q = try #require(StoryQuiz.question(for: word("lantern", id: "lantern-id", sentence: "She saw a lantern."),
+                                                entry: entry("lantern", synonyms: ["lamp"]), pool: messy))
+        #expect(q.options.filter { $0 != "lantern" } == ["book", "river", "garden"])
+    }
+
+    @Test func noQuestionWithoutDefinitionOrWordInSentence() {
+        let noSenses = WordEntry(id: "x", word: "lantern", lemma: "lantern", partOfSpeech: .noun, senses: [])
+        #expect(StoryQuiz.question(for: word("lantern", id: "x"), entry: noSenses, pool: pool) == nil)
+        #expect(StoryQuiz.question(for: word("lantern", id: "x"), entry: entry("lantern", definition: ""), pool: pool) == nil)
+        #expect(StoryQuiz.question(for: word("lantern", id: "x", sentence: "She saw a lamp."),
+                                   entry: entry("lantern"), pool: pool) == nil)
+        #expect(StoryQuiz.question(for: word("lantern", id: "x", sentence: "She saw lanterns."),
+                                   entry: entry("lantern"), pool: pool) == nil)
+    }
+
+    @Test func gapAndHintHideInflectedForms() throws {
+        let w = word("lantern", id: "lantern-id", sentence: "The lantern lit the lanterns.")
+        let q = try #require(StoryQuiz.question(for: w, entry: entry("lantern", definition: "a Lantern or two lanterns"), pool: pool))
+        #expect(q.prompt == "The _____ lit the _____.")
+        #expect(q.hint == "a _____ or two _____")
+    }
+
+    @Test func irregularFormMasksBaseForm() throws {
+        let verbs = ["run", "eat", "speak"].map { StoryWordOption(word: $0, partOfSpeech: .verb) }
+        let q = try #require(StoryQuiz.question(for: word("see", id: "s", sentence: "She saw it and will see more, seeing all.", form: "saw"),
+                                                entry: entry("see", .verb, definition: "to see; seeing is believing"), pool: verbs))
+        #expect(q.prompt == "She _____ it and will _____ more, _____ all.")
+        #expect(q.hint == "to _____; _____ is believing")
+    }
+
+    @Test func multiwordFormIsMasked() throws {
+        let verbs = ["run", "eat", "speak"].map { StoryWordOption(word: $0, partOfSpeech: .verb) }
+        let q = try #require(StoryQuiz.question(for: word("give up", id: "g", sentence: "He gave up. They give up too.", form: "gave up"),
+                                                entry: entry("give up", .verb, definition: "to give up hope"), pool: verbs))
+        #expect(q.prompt == "He _____. They _____ too.")
+        #expect(q.hint == "to _____ hope")
     }
 
     @Test func optionIsBaseFormWhenTextIsInflected() throws {
@@ -76,7 +118,7 @@ import WordwellDomain
         }
         var story = Story.fixture()
         story.questions = [q(["a", "b", "c", "d"], 3), q(["a", "b", "c", "d"], 4), q(["a", "a", "c", "d"], 0), q(["a", "b"], 0)]
-        #expect(StoryQuiz.comprehension(in: story).count == 1)
+        #expect(StoryQuiz.comprehension(in: story) == [story.questions[0]])
     }
 
     @Test func statsUseFirstAttemptOfCompletedStories() {

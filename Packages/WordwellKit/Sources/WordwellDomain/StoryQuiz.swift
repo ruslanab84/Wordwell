@@ -57,29 +57,29 @@ public enum StoryQuiz {
 
     public static func question(for word: StoryWord, entry: WordEntry, pool: [StoryWordOption]) -> StoryWordQuestion? {
         guard let id = word.wordID,
-              let regex = wholeWord(word.surfaceForm), matches(regex, word.sentence),
-              let definition = entry.senses.first?.definition, !definition.isEmpty
+              let form = wholeWord(word.surfaceForm), matches(form, word.sentence),
+              let definition = entry.senses.first?.definition, !definition.isEmpty,
+              let mask = wholeWord(word.surfaceForm, entry.word, inflected: true)
         else { return nil }
 
-        let prompt = regex.stringByReplacingMatches(
-            in: word.sentence, range: NSRange(word.sentence.startIndex..., in: word.sentence),
-            withTemplate: NSRegularExpression.escapedTemplate(for: gap))
         let excluded = Set(([entry.word] + entry.synonyms).map { $0.lowercased() })
         var seen = Set<String>()
-        let wrong = pool.filter { option in
+        var wrong: [String] = []
+        for option in pool where option.partOfSpeech == entry.partOfSpeech {
             let key = option.word.lowercased()
-            return option.partOfSpeech == entry.partOfSpeech && !excluded.contains(key)
-                && !(wholeWord(option.word).map { matches($0, word.sentence) } ?? false)
-                && seen.insert(key).inserted
-        }.prefix(3).map(\.word)
+            if excluded.contains(key) || !seen.insert(key).inserted { continue }
+            if let regex = wholeWord(option.word), matches(regex, word.sentence) { continue }
+            wrong.append(option.word)
+            if wrong.count == 3 { break }
+        }
         guard wrong.count == 3 else { return nil }
 
         var options = wrong
         let correctIndex = Int.random(in: 0...3)
         options.insert(entry.word, at: correctIndex)
         return StoryWordQuestion(
-            wordID: id, lemma: word.lemma, prompt: prompt,
-            hint: DeterministicPractice.maskingHeadword(in: definition, word: entry.word),
+            wordID: id, lemma: word.lemma, prompt: masked(word.sentence, with: mask),
+            hint: masked(definition, with: mask),
             options: options, correctIndex: correctIndex, sentence: word.sentence)
     }
 
@@ -99,9 +99,20 @@ public enum StoryQuiz {
         regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
-    private static func wholeWord(_ text: String) -> NSRegularExpression? {
-        guard !text.isEmpty else { return nil }
-        return try? NSRegularExpression(pattern: "\\b\(NSRegularExpression.escapedPattern(for: text))\\b",
+    private static func masked(_ text: String, with regex: NSRegularExpression) -> String {
+        regex.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text),
+            withTemplate: NSRegularExpression.escapedTemplate(for: gap))
+    }
+
+    /// Whole-word, case-insensitive match of any of `forms`; `inflected` also accepts s, es, ed, ing after it.
+    private static func wholeWord(_ forms: String..., inflected: Bool = false) -> NSRegularExpression? {
+        // Longest first so a shorter form never masks part of a longer one.
+        let alternatives = Set(forms.filter { !$0.isEmpty }).sorted { $0.count > $1.count }
+            .map { NSRegularExpression.escapedPattern(for: $0) }
+        guard !alternatives.isEmpty else { return nil }
+        let suffix = inflected ? "(?:ing|es|ed|s)?" : ""
+        return try? NSRegularExpression(pattern: "\\b(?:\(alternatives.joined(separator: "|")))\(suffix)\\b",
                                         options: .caseInsensitive)
     }
 }
