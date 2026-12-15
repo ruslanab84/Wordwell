@@ -89,6 +89,32 @@ import WordwellDomain
                                    pool: Array(pool.prefix(2))) == nil)
     }
 
+    @Test func distractorsSkipWordsUsedInHintOrSentenceInflections() throws {
+        let verbs = ["jump", "leap", "run", "eat", "speak"].map { StoryWordOption(word: $0, partOfSpeech: .verb) }
+        let hop = word("hop", id: "hop-id", sentence: "He will hop home.", form: "hop")
+        let q = try #require(StoryQuiz.question(for: hop, entry: entry("hop", .verb, definition: "jump lightly"), pool: verbs))
+        #expect(q.options.filter { $0 != "hop" } == ["leap", "run", "eat"])
+        let inflected = try #require(StoryQuiz.question(for: hop, entry: entry("hop", .verb, definition: "keep jumping about"), pool: verbs))
+        #expect(inflected.options.filter { $0 != "hop" } == ["leap", "run", "eat"])
+        let plural = word("lantern", id: "l", sentence: "She saw books and a lantern.")
+        let q2 = try #require(StoryQuiz.question(for: plural, entry: entry("lantern"), pool: pool))
+        #expect(q2.options.filter { $0 != "lantern" } == ["river", "garden", "lamp"])
+    }
+
+    @Test func multiwordAndSilentEFormsMaskSuffixes() throws {
+        let verbs = ["run", "eat", "speak"].map { StoryWordOption(word: $0, partOfSpeech: .verb) }
+        let q = try #require(StoryQuiz.question(
+            for: word("give up", id: "g", sentence: "He gave up. She gives up, giving up, gave in.", form: "gave up"),
+            entry: entry("give up", .verb, definition: "to give up, giving in, or give way"), pool: verbs))
+        #expect(q.prompt == "He _____. She _____, _____, gave in.")
+        #expect(q.hint == "to _____, giving in, or give way")
+        let m = try #require(StoryQuiz.question(
+            for: word("make", id: "m", sentence: "They make it. Making it is fun.", form: "make"),
+            entry: entry("make", .verb, definition: "making things; makes, made, maker"), pool: verbs))
+        #expect(m.prompt == "They _____ it. _____ it is fun.")
+        #expect(m.hint == "_____ things; _____, made, maker")
+    }
+
     @Test func wordsSkipRemovedUnlinkedAndDuplicates() {
         let story = Story.fixture(words: [
             word("a", id: "a"), word("removed", id: "removed"), word("unlinked", id: nil),

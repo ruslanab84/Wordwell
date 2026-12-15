@@ -192,6 +192,22 @@ extension Story {
         #expect(story.attempts == nil)
     }
 
+    @Test func markSavedFillingNilIDTakesTappedPosition() {
+        let base = Story.fixture(paragraphs: ["They light it.", "The light was warm."], words: [
+            StoryWord(lemma: "light", paragraphIndex: 0, sentence: "They light it.", surfaceForm: "light", isTarget: true)])
+        let w = StoryReading.markSaved(in: base, lemma: "light", wordID: "light-n", paragraphIndex: 1,
+                                       sentence: "The light was warm.", surfaceForm: "light", now: .now).words[0]
+        #expect(w.wordID == "light-n" && w.paragraphIndex == 1 && w.sentence == "The light was warm." && w.isTarget)
+    }
+
+    @Test func markSavedWithSameIDKeepsPosition() {
+        let base = Story.fixture(paragraphs: ["They light it.", "The light was warm."], words: [
+            StoryWord(lemma: "light", wordID: "light-v", paragraphIndex: 0, sentence: "They light it.", surfaceForm: "light", isTarget: true)])
+        let w = StoryReading.markSaved(in: base, lemma: "light", wordID: "light-v", paragraphIndex: 1,
+                                       sentence: "The light was warm.", surfaceForm: "Light", now: .now).words[0]
+        #expect(w.paragraphIndex == 0 && w.sentence == "They light it." && w.surfaceForm == "light")
+    }
+
     @Test func markSavedKeepsAnotherPartOfSpeechSeparate() {
         let base = Story.fixture(paragraphs: ["They run. A run is fun."], words: [
             StoryWord(lemma: "run", wordID: "run-v", paragraphIndex: 0, sentence: "They run.", surfaceForm: "run", isTarget: true)])

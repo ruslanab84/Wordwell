@@ -68,7 +68,9 @@ public enum StoryQuiz {
         for option in pool where option.partOfSpeech == entry.partOfSpeech {
             let key = option.word.lowercased()
             if excluded.contains(key) || !seen.insert(key).inserted { continue }
-            if let regex = wholeWord(option.word), matches(regex, word.sentence) { continue }
+            // A word the sentence or the hint already uses (in any simple inflection) would give the answer away or fit it.
+            if let regex = wholeWord(option.word, inflected: true),
+               matches(regex, word.sentence) || matches(regex, definition) { continue }
             wrong.append(option.word)
             if wrong.count == 3 { break }
         }
@@ -105,14 +107,23 @@ public enum StoryQuiz {
             withTemplate: NSRegularExpression.escapedTemplate(for: gap))
     }
 
-    /// Whole-word, case-insensitive match of any of `forms`; `inflected` also accepts s, es, ed, ing after it.
+    /// Whole-word, case-insensitive match of any of `forms`. `inflected` also accepts s, es, ed, ing after the first
+    /// word of a form (and ing in place of a final e: make, making); the rest of a multiword form stays as written.
     private static func wholeWord(_ forms: String..., inflected: Bool = false) -> NSRegularExpression? {
         // Longest first so a shorter form never masks part of a longer one.
-        let alternatives = Set(forms.filter { !$0.isEmpty }).sorted { $0.count > $1.count }
-            .map { NSRegularExpression.escapedPattern(for: $0) }
+        let alternatives = Set(forms.filter { !$0.isEmpty }).sorted { $0.count > $1.count }.map { form -> String in
+            let words = form.split(whereSeparator: \.isWhitespace).map(String.init)
+            var first = NSRegularExpression.escapedPattern(for: words[0])
+            if inflected {
+                first += "(?:ing|es|ed|s)?"
+                if words[0].count > 2, words[0].lowercased().hasSuffix("e") {
+                    first = "(?:\(first)|\(NSRegularExpression.escapedPattern(for: String(words[0].dropLast())))ing)"
+                }
+            }
+            return ([first] + words.dropFirst().map { NSRegularExpression.escapedPattern(for: $0) }).joined(separator: "\\s+")
+        }
         guard !alternatives.isEmpty else { return nil }
-        let suffix = inflected ? "(?:ing|es|ed|s)?" : ""
-        return try? NSRegularExpression(pattern: "\\b(?:\(alternatives.joined(separator: "|")))\(suffix)\\b",
+        return try? NSRegularExpression(pattern: "\\b(?:\(alternatives.joined(separator: "|")))\\b",
                                         options: .caseInsensitive)
     }
 }

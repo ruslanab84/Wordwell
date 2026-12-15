@@ -62,7 +62,13 @@ public enum StoryReading {
         if let i = story.words.firstIndex(where: {
             $0.lemma.caseInsensitiveCompare(lemma) == .orderedSame && ($0.wordID == nil || $0.wordID == wordID)
         }) {
-            if story.words[i].wordID == nil { story.words[i].wordID = wordID }
+            if story.words[i].wordID == nil {
+                // The located word may be another part of speech than the saved one; the tapped place is the truth.
+                story.words[i].wordID = wordID
+                story.words[i].paragraphIndex = paragraphIndex
+                story.words[i].sentence = sentence
+                story.words[i].surfaceForm = surfaceForm
+            }
             if story.words[i].savedAt == nil { story.words[i].savedAt = now }
         } else {
             story.words.append(StoryWord(
