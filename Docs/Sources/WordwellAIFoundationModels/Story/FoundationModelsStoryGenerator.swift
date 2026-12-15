@@ -20,23 +20,42 @@ public final class FoundationModelsStoryGenerator: StoryGeneratorService {
     public func generate(_ request: StoryRequest) async throws -> GeneratedStory {
         do {
             try FMAvailability.require(languageCode: nil)
-            let session = LanguageModelSession(instructions: StoryPrompts.instructions)
-            let story = try await session.respond(
-                to: StoryPrompts.prompt(for: request),
-                generating: GStory.self,
+            let paragraphs = try await writeText(request)
+            let story = try await LanguageModelSession(instructions: StoryPrompts.studyInstructions).respond(
+                to: StoryPrompts.studyPrompt(for: request, paragraphs: paragraphs),
+                generating: GStoryStudy.self,
                 options: StoryPrompts.options).content
             return GeneratedStory(
                 title: story.title,
-                paragraphs: story.paragraphs,
-                vocabulary: story.vocabulary.map {
-                    GeneratedStoryWord(lemma: $0.lemma, contextMeaning: $0.contextMeaning, paragraphIndex: $0.paragraphIndex)
+                paragraphs: paragraphs,
+                vocabulary: story.vocabulary.map { word in
+                    GeneratedStoryWord(
+                        lemma: word.lemma, contextMeaning: word.contextMeaning,
+                        paragraphIndex: paragraphs.firstIndex { $0.localizedCaseInsensitiveContains(word.lemma) } ?? 0)
                 },
                 questions: story.questions.map {
-                    GeneratedStoryQuestion(question: $0.question, options: $0.options, correctIndex: $0.correctIndex, explanation: $0.explanation)
+                    let options = ([$0.correctAnswer] + $0.wrongAnswers).shuffled()
+                    return GeneratedStoryQuestion(
+                        question: $0.question, options: options,
+                        correctIndex: options.firstIndex(of: $0.correctAnswer) ?? 0, explanation: $0.explanation)
                 })
         } catch {
             throw FMErrorMapper.map(error)
         }
+    }
+
+    /// Text only, re-sampled here because a wrong length is cheap to catch before the vocabulary and questions step.
+    private func writeText(_ request: StoryRequest) async throws -> [String] {
+        let tolerated = StoryText.toleratedWords(for: request)
+        var words = 0
+        for _ in 0..<3 {
+            let raw = try await LanguageModelSession(instructions: StoryPrompts.storyInstructions(for: request.level))
+                .respond(to: StoryPrompts.storyPrompt(for: request), options: StoryPrompts.options).content
+            let paragraphs = StoryText.paragraphs(from: raw)
+            words = StoryText.wordCount(paragraphs)
+            if tolerated.contains(words) { return paragraphs }
+        }
+        throw AIError.invalidResponse("story length \(words) outside \(tolerated)")
     }
 }
 #endif

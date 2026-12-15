@@ -86,6 +86,26 @@ final class StoryGeneratorTests: XCTestCase {
         XCTAssertEqual(stub.calls, 2)
     }
 
+    func test_resilient_retriesBrokenModelOutput() async throws {
+        let stub = StubStory(results: [.failure(.generationFailed("truncated")), .success(story())])
+        let result = try await ResilientStoryGenerator(primary: stub).generate(request)
+        XCTAssertEqual(result.title, "The Trip")
+    }
+
+    func test_storyText_splitsParagraphsAndDropsHeadings() {
+        let raw = "**A Day Out**\n\nTom *runs* home.\nHe is happy.\n\n---\n\n\"Hello,\" said Ann."
+        XCTAssertEqual(StoryText.paragraphs(from: raw), ["Tom runs home.", "He is happy.", "\"Hello,\" said Ann."])
+        XCTAssertEqual(StoryText.paragraphs(from: "# Title.\nText here."), ["Text here."])
+        XCTAssertEqual(StoryText.paragraphs(from: "Title: The Sea\nText here."), ["Text here."])
+        XCTAssertEqual(StoryText.paragraphs(from: "Only one line without a stop"), ["Only one line without a stop"])
+        XCTAssertEqual(StoryText.paragraphs(from: " \n "), [])
+    }
+
+    func test_storyText_toleratedWordsMatchValidator() {
+        XCTAssertEqual(StoryText.toleratedWords(for: request), 48...108)
+        XCTAssertEqual(StoryText.wordCount(["one two", "three"]), 3)
+    }
+
     func test_resilient_unavailableIsNotRetried() async {
         let stub = StubStory(results: [.failure(.unavailable(.osTooOld)), .success(story())])
         do {

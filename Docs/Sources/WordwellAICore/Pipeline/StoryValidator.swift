@@ -11,8 +11,8 @@ public struct StoryValidator: Sendable {
         guard !title.isEmpty else { throw AIError.invalidResponse("empty title") }
         guard !paragraphs.isEmpty, !paragraphs.contains(where: \.isEmpty) else { throw AIError.invalidResponse("empty paragraph") }
 
-        let words = paragraphs.reduce(0) { $0 + $1.split(whereSeparator: \.isWhitespace).count }
-        let tolerated = Int(Double(request.wordRange.lowerBound) * 0.8)...Int(Double(request.wordRange.upperBound) * 1.2)
+        let words = StoryText.wordCount(paragraphs)
+        let tolerated = StoryText.toleratedWords(for: request)
         guard tolerated.contains(words) else { throw AIError.invalidResponse("story length \(words) outside \(tolerated)") }
 
         let recognizer = NLLanguageRecognizer()

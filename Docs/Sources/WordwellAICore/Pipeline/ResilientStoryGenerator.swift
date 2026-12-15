@@ -1,6 +1,6 @@
 import Foundation
 
-/// Decorator: input check → primary → validation. Invalid output is regenerated up to `maxAttempts`.
+/// Decorator: input check → primary → validation. Invalid or broken output is regenerated up to `maxAttempts`.
 /// Never cached: every story is generated fresh.
 public final class ResilientStoryGenerator: StoryGeneratorService {
     public static let maxTopicCharacters = 200
@@ -39,6 +39,9 @@ public final class ResilientStoryGenerator: StoryGeneratorService {
                 return try validator.validate(try await primary.generate(request), for: request)
             } catch AIError.invalidResponse(let reason) {
                 lastError = .invalidResponse(reason)
+            } catch AIError.generationFailed(let reason) {
+                // Truncated or undecodable output: another sample usually succeeds.
+                lastError = .generationFailed(reason)
             }
         }
         throw lastError
