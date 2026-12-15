@@ -7,6 +7,8 @@ struct ReaderWordCard: View {
     let model: ReaderWordModel
     let variant: EnglishVariant
     let player: PronunciationPlayer
+    /// Called before Listen takes the shared player over.
+    let willListen: () -> Void
     let onSaved: (ReaderSavedWord) -> Void
 
     @State private var isSaving = false
@@ -46,6 +48,7 @@ struct ReaderWordCard: View {
 
                     VStack(alignment: .leading, spacing: 10) {
                         Button {
+                            willListen()
                             voiceUnavailable = !player.speak(card.lemma, variant: variant)
                         } label: {
                             Label("Listen", systemImage: "speaker.wave.2")

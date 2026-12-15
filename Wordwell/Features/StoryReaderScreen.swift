@@ -18,6 +18,7 @@ struct StoryReaderScreen: View {
     @State private var texts: [AttributedString] = []
     @State private var position: Int?
     @State private var reachedEnd = false
+    @State private var scrolledDown = false
     @State private var variant: EnglishVariant = .us
     @State private var showsSettings = false
     /// Position and completion saves run one after another, each writing the latest story.
@@ -33,6 +34,8 @@ struct StoryReaderScreen: View {
     @State private var audioActive = false
     /// UTF-16 start of the spoken text within `paragraphs.joined(separator: "\n\n")`.
     @State private var spokenOffset = 0
+    /// Where Play continues after the word card's Listen took the player over; same units as `spokenOffset`.
+    @State private var resumeOffset: Int?
     @State private var voiceMissing = false
     @ScaledMetric(relativeTo: .body) private var compactSpacing = 4.0
     @ScaledMetric(relativeTo: .body) private var regularSpacing = 8.0
@@ -96,7 +99,9 @@ struct StoryReaderScreen: View {
                 .preferredColorScheme(colorScheme)
         }
         .sheet(isPresented: Binding(get: { wordModel.card != nil }, set: { if !$0 { wordModel.close() } })) {
-            ReaderWordCard(model: wordModel, variant: variant, player: player) { saved in applySaved(saved) }
+            ReaderWordCard(model: wordModel, variant: variant, player: player, willListen: yieldPlayer) { saved in
+                applySaved(saved)
+            }
             .presentationDetents([.medium, .large])
             .preferredColorScheme(colorScheme)
         }
@@ -108,8 +113,7 @@ struct StoryReaderScreen: View {
             savePosition()
             stopAudio()
         }
-        // The card shares the player; its Listen would replace the story, so the story stops and Play restarts here.
-        .onChange(of: wordModel.card != nil) { _, open in if open { stopAudio() } }
+        .onChange(of: wordModel.card != nil) { _, open in if open { pauseAudio() } }
         .onChange(of: rate) { restartIfSpeaking() }
         .onChange(of: voiceID) { restartIfSpeaking() }
         .onChange(of: highlight?.paragraph) { _, paragraph in
@@ -152,24 +156,38 @@ struct StoryReaderScreen: View {
                     .accessibilityHidden(true)
                     .onScrollVisibilityChange { visible in
                         reachedEnd = visible
-                        if visible { markCompleted() }
+                        // A story that fits the screen shows its end on opening; only Finish completes it.
+                        if visible, scrolledDown { markCompleted() }
                     }
                 if !story.missingTargetLemmas.isEmpty {
                     WordwellBodyText("These words didn't make it into the story and stay due: "
                                      + story.missingTargetLemmas.joined(separator: ", "), secondary: true)
+                }
+                if story.status == .completed {
+                    Label("Completed", systemImage: "checkmark")
+                        .font(WordwellType.meta)
+                        .foregroundStyle(WordwellColor.secondaryText)
+                } else if reachedEnd {
+                    Button("Finish story", action: markCompleted)
+                        .buttonStyle(WordwellButtonStyle(.primary))
                 }
             }
             .padding(WordwellLayout.screenPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollPosition(id: $position, anchor: .top)
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { _, down in
+            scrolledDown = down
+        }
         // A position set before the ScrollView exists is ignored, so the saved one is applied once it appears.
         .onAppear { position = story.readingParagraph.map { min($0, story.paragraphs.count - 1) } }
         .onChange(of: position) { savePosition() }
         .tint(WordwellColor.ink)
         .safeAreaInset(edge: .bottom) {
             StoryAudioBar(player: player, isActive: audioActive, voiceMissing: voiceMissing,
-                          rate: $rate, voiceID: $voiceID) { fromStart in speak(from: fromStart ? 0 : position ?? 0) }
+                          rate: $rate, voiceID: $voiceID) { fromStart in
+                if let resumeOffset { speak(fromOffset: resumeOffset) } else { speak(from: fromStart ? 0 : position ?? 0) }
+            }
         }
         .environment(\.openURL, OpenURLAction { url in
             openWord(url)
@@ -195,8 +213,14 @@ struct StoryReaderScreen: View {
 
     private func speak(from paragraph: Int) {
         guard let story, story.paragraphs.indices.contains(paragraph) else { return }
-        let text = story.paragraphs[paragraph...].joined(separator: "\n\n")
-        spokenOffset = story.paragraphs[..<paragraph].reduce(0) { $0 + ($1 as NSString).length + 2 }
+        speak(fromOffset: story.paragraphs[..<paragraph].reduce(0) { $0 + ($1 as NSString).length + 2 })
+    }
+
+    private func speak(fromOffset offset: Int) {
+        guard let story else { return }
+        let text = (story.paragraphs.joined(separator: "\n\n") as NSString).substring(from: offset)
+        spokenOffset = offset
+        resumeOffset = nil
         audioActive = player.speak(text, variant: variant, rateMultiplier: rate, voiceIdentifier: voiceID.isEmpty ? nil : voiceID)
         voiceMissing = !audioActive
     }
@@ -205,6 +229,23 @@ struct StoryReaderScreen: View {
     private func restartIfSpeaking() {
         guard audioActive, player.state == .playing else { return }
         speak(from: highlight?.paragraph ?? position ?? 0)
+    }
+
+    private func pauseAudio() {
+        guard audioActive, player.state == .playing else { return }
+        player.pause()
+        // Speech that has not started yet can't be paused.
+        if player.state == .playing {
+            yieldPlayer()
+            player.stop()
+        }
+    }
+
+    /// The card's Listen replaces the story in the shared player; remember the place for the next Play.
+    private func yieldPlayer() {
+        guard audioActive else { return }
+        if player.state != .finished { resumeOffset = spokenOffset + (player.spokenRange?.location ?? 0) }
+        audioActive = false
     }
 
     private func stopAudio() {
