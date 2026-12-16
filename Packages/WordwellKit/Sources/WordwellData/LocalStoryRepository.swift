@@ -21,13 +21,17 @@ private final class StoryRecord {
 }
 
 public actor LocalStoryRepository: StoryRepository {
-    private let context: ModelContext
+    private var context: ModelContext
+
+    private static let schema = Schema([StoryRecord.self])
 
     public init(inMemory: Bool = false) throws {
-        let schema = Schema([StoryRecord.self])
-        let configuration = ModelConfiguration("Reading", schema: schema, isStoredInMemoryOnly: inMemory)
-        let container = try ModelContainer(for: schema, configurations: configuration)
-        context = ModelContext(container)
+        try self.init(configuration: ModelConfiguration("Reading", schema: Self.schema, isStoredInMemoryOnly: inMemory))
+    }
+
+    /// Lets tests open a store at their own URL.
+    init(configuration: ModelConfiguration) throws {
+        context = ModelContext(try ModelContainer(for: Self.schema, configurations: configuration))
     }
 
     public func save(_ story: Story) throws {
@@ -37,7 +41,7 @@ public actor LocalStoryRepository: StoryRepository {
         } else {
             context.insert(StoryRecord(id: story.id, createdAt: story.createdAt, payload: payload))
         }
-        try context.save()
+        try saveOrReset(&context)
     }
 
     public func all() throws -> [Story] {
@@ -55,20 +59,14 @@ public actor LocalStoryRepository: StoryRepository {
         var story = try JSONDecoder().decode(Story.self, from: record.payload)
         let result = change(&story)
         record.payload = try JSONEncoder().encode(story)
-        do {
-            try context.save()
-        } catch {
-            // Otherwise the next read would see a change that was reported as failed.
-            context.rollback()
-            throw error
-        }
+        try saveOrReset(&context)
         return result
     }
 
     public func delete(id: UUID) throws {
         if let record = try record(id: id) {
             context.delete(record)
-            try context.save()
+            try saveOrReset(&context)
         }
     }
 
