@@ -11,6 +11,8 @@ struct SearchScreen: View {
 
     @AppStorage("wordwell.searchHistory") private var searchHistoryData = Data()
     @State private var query = ""
+    @State private var isSearchActive = false
+    @State private var didAutoFocus = false
     @State private var retry = 0
     @State private var phase: Phase = .idle
 
@@ -87,13 +89,23 @@ struct SearchScreen: View {
                 }
             }
             if semantic != nil, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                meaningSection
+                AIGate { meaningSection }
             }
         }
         .onChange(of: query) { meaningTask?.cancel(); meaning = .idle }
         .onDisappear { meaningTask?.cancel() }
-        .searchable(text: $query, prompt: "Search words or meanings")
+        .searchable(
+            text: $query,
+            isPresented: $isSearchActive,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: "Search words or meanings"
+        )
         .onSubmit(of: .search) { recordSearch() }
+        .onAppear {
+            guard !didAutoFocus else { return }
+            didAutoFocus = true
+            isSearchActive = true
+        }
         .task(id: Request(query: query, retry: retry)) {
             await search()
         }
@@ -156,6 +168,10 @@ struct SearchScreen: View {
         meaningTask = Task {
             guard let profile = try? await settings.profile(), profile.aiEnabled else {
                 if requested == query { meaning = .unavailable }
+                return
+            }
+            guard PremiumAccess.shared.unlock() else {
+                if requested == query { meaning = .idle }
                 return
             }
             let learner = LearnerProfile(

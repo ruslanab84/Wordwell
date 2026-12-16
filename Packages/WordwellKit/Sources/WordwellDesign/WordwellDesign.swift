@@ -89,6 +89,12 @@ public enum WordwellType {
         .custom("Fraunces", size: size, relativeTo: textStyle).weight(weight)
     }
 
+    /// Story reader body text; `scale` is the reader's font-size setting.
+    // ponytail: Libre Baskerville is not bundled; Work Sans per design.md until it is.
+    public static func storyBody(scale: Double) -> Font {
+        workSans(18 * scale, relativeTo: .body)
+    }
+
     public static func workSans(
         _ size: CGFloat,
         weight: Font.Weight = .regular,
@@ -120,6 +126,8 @@ public enum WordwellFonts {
 }
 
 public struct WordwellSVGImage: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     public let assetName: String
     public let isLineArt: Bool
     public let altText: String?
@@ -137,7 +145,15 @@ public struct WordwellSVGImage: View {
             .resizable()
             .renderingMode(isLineArt ? .template : .original)
             .scaledToFit()
-            .foregroundStyle(WordwellColor.lineArt)
+            .foregroundStyle(isLineArt && colorScheme == .dark
+                             ? Color(red: 58 / 255, green: 54 / 255, blue: 46 / 255)
+                             : WordwellColor.lineArt)
+            .background {
+                if isLineArt && colorScheme == .dark {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color(red: 247 / 255, green: 242 / 255, blue: 230 / 255))
+                }
+            }
             .accessibilityLabel(altText ?? "")
             .accessibilityHidden(isDecorative)
     }

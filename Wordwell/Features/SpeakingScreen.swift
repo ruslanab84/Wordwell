@@ -31,6 +31,7 @@ struct SpeakingScreen: View {
         targetWords: []
     )
 
+    @Environment(\.aiDeviceStatus) private var aiStatus
     @State private var recorder: OnDeviceSpeechRecognizer
     @State private var startedAt: Date?
     @State private var durationSeconds = 0
@@ -142,7 +143,7 @@ struct SpeakingScreen: View {
             case .loading:
                 WordwellBodyText("Working on this device…", secondary: true)
             case .unavailable:
-                WordwellBodyText("On-device AI is unavailable or turned off in Settings. Read your transcript and notice one idea you could add next time.", secondary: true)
+                WordwellBodyText((aiStatus.showsAI ? aiStatus.message + " " : "") + "Read your transcript and notice one idea you could add next time.", secondary: true)
             case .failed:
                 WordwellBodyText("Could not review this answer.", secondary: true)
                 Button("Try again") { requestFeedback() }
@@ -214,7 +215,7 @@ struct SpeakingScreen: View {
     /// Builds today's topic from the learner's own words. Any failure keeps the fixed topic,
     /// so recording never depends on AI.
     private func loadTopic() async {
-        guard let profile = try? await settings.profile(), profile.aiEnabled,
+        guard let profile = try? await settings.profile(), profile.aiEnabled, PremiumAccess.shared.isPremium,
               await ai.availability(languageCode: "en") == .available else { return }
 
         let today = dayKey
@@ -321,8 +322,12 @@ struct SpeakingScreen: View {
         activeRequest = id
         phase = .loading
         feedbackTask = Task {
-            guard let profile = try? await settings.profile(), profile.aiEnabled else {
+            guard aiStatus == .ready, let profile = try? await settings.profile(), profile.aiEnabled else {
                 if activeRequest == id { phase = .unavailable }
+                return
+            }
+            guard PremiumAccess.shared.unlock() else {
+                if activeRequest == id { phase = .idle }
                 return
             }
             do {

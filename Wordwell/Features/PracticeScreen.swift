@@ -14,13 +14,16 @@ struct PracticeScreen: View {
     let onStartConversation: () -> Void
     let onStartImproveSentence: () -> Void
     let onStartQuizMe: () -> Void
+    let onStartReadingStudio: () -> Void
     let onStartGrammar: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.aiDeviceStatus) private var aiStatus
     @State private var summary: PracticeSummary?
     @State private var activityUnavailable = false
     @State private var hasSkillsCheckDraft = false
     @State private var latestSkillsCheck: SkillsCheckResult?
+    private let premium = PremiumAccess.shared
 
     var body: some View {
         ScrollView {
@@ -43,13 +46,21 @@ struct PracticeScreen: View {
                     VStack(spacing: 8) { stats }
                 } else {
                     HStack(alignment: .top, spacing: 8) { stats }
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if activityUnavailable {
                     WordwellBodyText("Today’s activity could not be loaded.", secondary: true)
                 }
 
-                Button(action: onStartReview) {
+                if !premium.isPremium {
+                    let left = premium.remaining(.practice)
+                    WordwellBodyText(left == 0 ? "No free sessions left today. Review, listening, and quizzes are unlimited with Premium."
+                                               : "\(left) of \(FreeTier.practiceSessionsPerDay) free sessions left today.",
+                                     secondary: true)
+                }
+
+                Button { if premium.canUse(.practice) { onStartReview() } } label: {
                     WordwellListRow(title: "Vocabulary review", detail: "Revisit saved words and strengthen your memory") {
                         Image(systemName: "book.closed")
                     }
@@ -64,32 +75,40 @@ struct PracticeScreen: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Start a speaking session")
-                Button(action: onStartConversation) {
-                    WordwellListRow(title: "Conversation", detail: "Role-play a real situation with on-device AI") {
-                        Image(systemName: "bubble.left.and.bubble.right")
+                if aiStatus.showsAI {
+                    Button(action: onStartConversation) {
+                        WordwellListRow(title: "Conversation", detail: "Role-play a real situation with on-device AI") {
+                            Image(systemName: "bubble.left.and.bubble.right")
+                        }
                     }
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Pick a scene and chat in English")
-                Button(action: onStartImproveSentence) {
-                    WordwellListRow(title: "Improve my sentence", detail: "Write a sentence and get on-device corrections") {
-                        Image(systemName: "pencil.and.outline")
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Pick a scene and chat in English")
+                    Button(action: onStartImproveSentence) {
+                        WordwellListRow(title: "Improve my sentence", detail: "Write a sentence and get on-device corrections") {
+                            Image(systemName: "pencil.and.outline")
+                        }
                     }
-                }
-                .buttonStyle(.plain)
-                Button(action: onStartQuizMe) {
-                    WordwellListRow(title: "Quiz Me", detail: "On-device questions on your weak words") {
-                        Image(systemName: "questionmark.bubble")
+                    .buttonStyle(.plain)
+                    Button(action: onStartQuizMe) {
+                        WordwellListRow(title: "Quiz Me", detail: "On-device questions on your weak words") {
+                            Image(systemName: "questionmark.bubble")
+                        }
                     }
+                    .buttonStyle(.plain)
+                    Button(action: onStartReadingStudio) {
+                        WordwellListRow(title: "Reading Studio", detail: "Stories from your words") {
+                            Image(systemName: "book.pages")
+                        }
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                Button(action: onStartListening) {
+                Button { if premium.consume(.practice) { onStartListening() } } label: {
                     WordwellListRow(title: "Listening", detail: "Hear words and choose what you heard") {
                         Image(systemName: "headphones")
                     }
                 }
                 .buttonStyle(.plain)
-                Button(action: onStartQuiz) {
+                Button { if premium.consume(.practice) { onStartQuiz() } } label: {
                     WordwellListRow(title: "Quick quiz", detail: "Test your understanding") {
                         Image(systemName: "list.bullet.rectangle")
                     }
@@ -111,7 +130,7 @@ struct PracticeScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityHint(hasSkillsCheckDraft ? "Continue your saved session" : "Start a four-part skills check")
 
-                if let latestSkillsCheck {
+                if let latestSkillsCheck, premium.isPremium {
                     WordwellBodyText("Latest check: \(latestSkillsCheck.readingCorrect)/5 reading · " +
                                      (latestSkillsCheck.listeningCorrect.map { "\($0)/5 listening" } ?? "listening unavailable") +
                                      (latestSkillsCheck.writingLevel.map { " · writing \($0)" } ?? "") +

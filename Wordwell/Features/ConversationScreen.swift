@@ -11,6 +11,7 @@ struct ConversationScreen: View {
     let dictionary: any DictionaryRepository
     let library: any WordLibraryRepository
 
+    @Environment(\.aiDeviceStatus) private var aiStatus
     @State private var session: ConversationSession?
     @State private var isStarting = false
     @State private var unavailable = false
@@ -29,7 +30,7 @@ struct ConversationScreen: View {
         .background(WordwellColor.paper.ignoresSafeArea())
         .navigationTitle("Conversation")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await checkAvailability() }
+        .task(id: aiStatus) { await checkAvailability() }
         .onDisappear { session?.cancel() }
     }
 
@@ -40,7 +41,7 @@ struct ConversationScreen: View {
                 WordwellPrivacyCue()
 
                 if unavailable {
-                    WordwellBodyText("AI unavailable on this device. Turn on Apple Intelligence in Settings, or try the other practice modes.", secondary: true)
+                    WordwellBodyText(aiStatus.message, secondary: true)
                 }
 
                 ForEach(ConversationScenario.catalog) { scenario in
@@ -60,10 +61,9 @@ struct ConversationScreen: View {
     }
 
     private func checkAvailability() async {
-        guard let service else { unavailable = true; return }
+        guard service != nil else { unavailable = true; return }
         let profile = try? await settings.profile()
-        let available = await service.availability(languageCode: "en") == .available
-        unavailable = !available || profile?.aiEnabled == false
+        unavailable = aiStatus != .ready || profile?.aiEnabled == false
     }
 
     private func start(_ scenario: ConversationScenario) async {
@@ -71,6 +71,7 @@ struct ConversationScreen: View {
         isStarting = true
         defer { isStarting = false }
         guard let profile = try? await settings.profile(), profile.aiEnabled else { unavailable = true; return }
+        guard PremiumAccess.shared.unlock() else { return }
         let learner = LearnerProfile(
             level: WordwellAICore.CEFRLevel(rawValue: profile.cefrLevel.rawValue) ?? scenario.level,
             nativeLanguageCode: profile.explanationLanguage)
@@ -119,16 +120,28 @@ private struct ConversationSessionView: View {
                             bubble(turn).id(turn.id)
                         }
                         status
+                        Color.clear.frame(height: 1).id(Self.bottomID)
                     }
                     .padding(WordwellLayout.screenPadding)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: session.turns.count) {
-                    if let last = session.turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
-                }
+                .defaultScrollAnchor(.bottom)
+                .onChange(of: session.turns.count) { scrollToBottom(proxy) }
+                .onChange(of: session.phase) { scrollToBottom(proxy) }
+                .onChange(of: focused) { scrollToBottom(proxy) }
             }
             composer
+        }
+    }
+
+    private static let bottomID = "conversation-bottom"
+
+    /// Pin the newest reply above the composer. Deferred one tick so it runs after the
+    /// keyboard / status-row layout pass; otherwise the reply lands below the visible area.
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            withAnimation { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
         }
     }
 

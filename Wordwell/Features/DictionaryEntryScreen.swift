@@ -247,13 +247,17 @@ struct DictionaryEntryScreen: View {
                     }
 
                     if let sense = entry.senses.first {
-                        aiCoach(entry: entry, sense: sense)
+                        AIGate { aiCoach(entry: entry, sense: sense) }
                     }
 
-                    Text("Definitions and examples: Open English Wordnet")
-                        .font(WordwellType.meta)
-                        .foregroundStyle(WordwellColor.secondaryText)
-                        .padding(.top, WordwellLayout.sectionGap)
+                    Link(destination: URL(string: "https://en-word.net/")!) {
+                        Text("Definitions and examples: Open English Wordnet")
+                            .font(WordwellType.meta)
+                            .underline()
+                            .foregroundStyle(WordwellColor.secondaryText)
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                    .padding(.top, WordwellLayout.sectionGap)
                 }
                 .padding(.horizontal, WordwellLayout.screenPadding)
                 .padding(.vertical, WordwellLayout.screenPadding)
@@ -272,6 +276,10 @@ struct DictionaryEntryScreen: View {
         VStack(alignment: .leading, spacing: 12) {
             Divider()
             sectionTitle("AI Coach")
+            if aiEnabled && !PremiumAccess.shared.isPremium {
+                WordwellBodyText("\(PremiumAccess.shared.remaining(.ai)) of \(FreeTier.aiRequestsPerDay) free AI requests left today.",
+                                 secondary: true)
+            }
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(AIAction.allCases, id: \.self) { action in
                     let isSelected = aiPhase == .loading && selectedAIAction == action
@@ -307,6 +315,7 @@ struct DictionaryEntryScreen: View {
             }
 
             Button("Compare with another word") {
+                guard PremiumAccess.shared.unlock() else { return }
                 compareContext = (entry, sense)
                 showComparePicker = true
             }
@@ -356,8 +365,8 @@ struct DictionaryEntryScreen: View {
                         case .comparison(let result):
                             sectionTitle("\(result.first) vs \(result.second)")
                             WordwellBodyText(result.coreDifference)
-                            WordwellBodyText("Use \(result.first) when \(result.useFirstWhen)", secondary: true)
-                            WordwellBodyText("Use \(result.second) when \(result.useSecondWhen)", secondary: true)
+                            WordwellBodyText("Use \(result.first) when \(whenClause(result.useFirstWhen, word: result.first))", secondary: true)
+                            WordwellBodyText("Use \(result.second) when \(whenClause(result.useSecondWhen, word: result.second))", secondary: true)
                             ForEach(Array(result.examples.enumerated()), id: \.offset) { _, example in
                                 WordwellBodyText("“\(example.sentence)”")
                             }
@@ -387,6 +396,10 @@ struct DictionaryEntryScreen: View {
                 if activeAIRequest == requestID { aiPhase = .unavailable }
                 return
             }
+            guard PremiumAccess.shared.canUse(.ai) else {
+                if activeAIRequest == requestID { aiPhase = .idle }
+                return
+            }
             let learner = LearnerProfile(
                 level: WordwellAICore.CEFRLevel(rawValue: (entry.cefrLevel ?? profile.cefrLevel).rawValue) ?? .b1,
                 nativeLanguageCode: profile.explanationLanguage
@@ -394,6 +407,7 @@ struct DictionaryEntryScreen: View {
             do {
                 let result = try await ai.improve(sentence: sentence, target: entry.aiContext(senseID: sense.id), learner: learner)
                 try Task.checkCancellation()
+                PremiumAccess.shared.consume(.ai)
                 if activeAIRequest == requestID { aiPhase = .improvement(result) }
             } catch is CancellationError {
                 if activeAIRequest == requestID { aiPhase = .idle }
@@ -464,22 +478,27 @@ struct DictionaryEntryScreen: View {
                 return
             }
             guard activeAIRequest == requestID, !Task.isCancelled else { return }
+            guard PremiumAccess.shared.canUse(.ai) else { aiPhase = .idle; return }
             if let level = entry.cefrLevel { profile.cefrLevel = level }
             let learner = LearnerProfile(
                 level: WordwellAICore.CEFRLevel(rawValue: profile.cefrLevel.rawValue) ?? .b1,
                 nativeLanguageCode: profile.explanationLanguage
             )
-            let word = entry.aiContext(senseID: sense.id)
+            // Explain prompt asks the model to pick the most useful sense; give it all of them
+            // (first sense of "browser" is the rare "casual viewer" one, not the web program).
+            let word = entry.aiContext(senseID: action == .moreExamples ? sense.id : nil)
             let language = action == .explainInUserLanguage ? profile.explanationLanguage : nil
             do {
                 switch action {
                 case .explainSimply, .explainInUserLanguage:
                     let result = try await ai.explain(word, learner: learner, languageCode: language)
                     try Task.checkCancellation()
+                    PremiumAccess.shared.consume(.ai)
                     if activeAIRequest == requestID { aiPhase = .explanation(result.explanation) }
                 case .moreExamples:
                     let result = try await ai.examples(for: word, learner: learner, count: 2)
                     try Task.checkCancellation()
+                    PremiumAccess.shared.consume(.ai)
                     if activeAIRequest == requestID { aiPhase = .examples(result.map(\.text)) }
                 }
             } catch is CancellationError {
@@ -537,6 +556,12 @@ struct DictionaryEntryScreen: View {
             sectionTitle(title)
             WordwellBodyText(words.joined(separator: " · "))
         }
+    }
+
+    /// Model sometimes repeats the "Use X when" lead-in the UI already adds; strip it.
+    private func whenClause(_ text: String, word: String) -> String {
+        let pattern = "^\\s*use\\s+\(NSRegularExpression.escapedPattern(for: word))\\s+when\\s+"
+        return text.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
     }
 
     private func sectionTitle(_ title: String) -> some View {

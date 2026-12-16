@@ -11,12 +11,18 @@ public protocol DictionaryRepository: Sendable {
     func suggestions(prefix: String, limit: Int) async throws -> [String]
     func entry(id: String) async throws -> WordEntry?
     func entry(lemma: String) async throws -> WordEntry?
+    /// Entry for `lemma` with the given part of speech; falls back to the lemma's first entry.
+    func entry(lemma: String, partOfSpeech: PartOfSpeech) async throws -> WordEntry?
     /// `ids` restricts the pool to those entry ids (a vocabulary topic); nil means any word.
     func featuredEntry(excluding wordID: String?, among ids: Set<String>?) async throws -> WordEntry?
     func notificationEntries(excluding wordIDs: Set<String>, limit: Int, among ids: Set<String>?) async throws -> [WordEntry]
 }
 
 public extension DictionaryRepository {
+    func entry(lemma: String, partOfSpeech: PartOfSpeech) async throws -> WordEntry? {
+        try await entry(lemma: lemma)
+    }
+
     func featuredEntry(excluding wordID: String?) async throws -> WordEntry? {
         try await featuredEntry(excluding: wordID, among: nil)
     }
@@ -42,6 +48,7 @@ public protocol ProgressRepository: Sendable {
     func recordReview(_ event: ReviewEvent) async throws
     func recordSpeaking(_ event: SpeakingEvent) async throws
     func recordListening(_ event: ListeningEvent) async throws
+    func recordReading(_ event: ReadingEvent) async throws
     func recordQuizAnswer(_ event: QuizAnswerEvent) async throws
     /// Word IDs whose latest quiz answer was wrong, most recently missed first.
     func weakQuizWordIDs(limit: Int) async throws -> [String]

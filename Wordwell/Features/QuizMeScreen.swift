@@ -19,9 +19,10 @@ struct QuizMeScreen: View {
         var id: String { question.id }
     }
 
-    private enum Phase { case loading, empty, quiz, done, unavailable, failed }
+    private enum Phase { case loading, empty, quiz, done, unavailable, locked, failed }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.aiDeviceStatus) private var aiStatus
     @State private var phase: Phase = .loading
     @State private var items: [Item] = []
     @State private var index = 0
@@ -44,7 +45,11 @@ struct QuizMeScreen: View {
                                        description: Text("Words you miss in Quick quiz show up here."))
             case .unavailable:
                 ContentUnavailableView("On-device AI unavailable", systemImage: "sparkles",
-                                       description: Text("Apple Intelligence is unavailable or turned off in Settings."))
+                                       description: Text(aiStatus.message))
+            case .locked:
+                PremiumLockedCard(title: "Quiz Me is part of Verbalex Premium")
+                    .padding(WordwellLayout.screenPadding)
+                    .frame(maxHeight: .infinity)
             case .failed:
                 ContentUnavailableView {
                     Label("Could not build the quiz", systemImage: "book.closed")
@@ -61,6 +66,8 @@ struct QuizMeScreen: View {
         .navigationTitle("Quiz Me")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if items.isEmpty { start() } }
+        .onChange(of: PremiumAccess.shared.isPremium) { if phase == .locked { start() } }
+        .onChange(of: aiStatus) { if phase == .unavailable { start() } }
         .onDisappear { task?.cancel() }
         .alert("Could not save your answer", isPresented: $saveFailed) {
             Button("OK", role: .cancel) {}
@@ -175,10 +182,11 @@ struct QuizMeScreen: View {
     }
 
     private func load() async {
-        guard let profile = try? await settings.profile(), profile.aiEnabled else {
+        guard aiStatus == .ready, let profile = try? await settings.profile(), profile.aiEnabled else {
             if !Task.isCancelled { phase = .unavailable }
             return
         }
+        guard PremiumAccess.shared.isPremium else { phase = .locked; return }
         let learner = LearnerProfile(
             level: WordwellAICore.CEFRLevel(rawValue: profile.cefrLevel.rawValue) ?? .b1,
             nativeLanguageCode: profile.explanationLanguage
@@ -195,7 +203,7 @@ struct QuizMeScreen: View {
             do {
                 guard let entry = try await dictionary.entry(id: id) else { continue }
                 let context = entry.aiContext()
-                let distractors = try await lookup.distractors(for: entry.lemma, level: context.cefrLevel, limit: 3)
+                let distractors = lookup.distractors(for: entry, limit: 3)
                 // ponytail: one question per word; raise questionCount for longer sessions.
                 let quiz = try await ai.quiz(for: context, distractors: distractors, learner: learner, questionCount: 1)
                 if let q = quiz.questions.first {

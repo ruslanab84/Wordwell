@@ -1,4 +1,6 @@
+import Foundation
 import Observation
+import WordwellData
 
 enum AppTab: Hashable, CaseIterable {
     case home, grammar, library, practice, profile
@@ -16,9 +18,19 @@ enum AppRoute: Hashable {
     case conversation
     case improveSentence
     case quizMe
+    case pictureQuiz
     case grammarLesson(id: String)
+    case grammarReview
+    case grammarMistakes
+    case grammarCategory(GrammarCategory, level: GrammarCEFR?)
+    case collocations
+    case collocationGroup(String)
     case progress
     case settings
+    case readingStudio
+    case storySetup(useDueWords: Bool)
+    case story(id: UUID)
+    case storyQuiz(id: UUID)
 }
 
 @MainActor
@@ -30,60 +42,91 @@ final class AppRouter {
     var libraryPath: [AppRoute] = []
     var practicePath: [AppRoute] = []
     var profilePath: [AppRoute] = []
+    /// True when each tab shows its root list beside a detail column (unfolded iPhone Duo, iPad).
+    var isSplit = false
 
-    func openWord(id: String) {
-        let route = AppRoute.dictionaryEntry(wordID: id)
+    func openWord(id: String, fromRoot: Bool = false) {
+        open(.dictionaryEntry(wordID: id), fromRoot: fromRoot)
+    }
+
+    /// Pushes onto the selected tab's stack.
+    func open(_ route: AppRoute, fromRoot: Bool = false) {
+        push(route, onto: currentPath, fromRoot: fromRoot)
+    }
+
+    /// Swaps the story setup screen for the finished story, so Back returns to Reading Studio.
+    func showStory(id: UUID) {
+        let path = currentPath
+        if case .storySetup = self[keyPath: path].last { self[keyPath: path].removeLast() }
+        self[keyPath: path].append(.story(id: id))
+    }
+
+    private var currentPath: ReferenceWritableKeyPath<AppRouter, [AppRoute]> {
         switch selection {
-        case .home: homePath.append(route)
-        case .grammar: grammarPath.append(route)
-        case .library: libraryPath.append(route)
-        case .practice: practicePath.append(route)
-        case .profile: profilePath.append(route)
+        case .home: \.homePath
+        case .grammar: \.grammarPath
+        case .library: \.libraryPath
+        case .practice: \.practicePath
+        case .profile: \.profilePath
+        }
+    }
+
+    /// In two columns a tap in the root list swaps the detail column instead of stacking on it.
+    func push(_ route: AppRoute, onto path: ReferenceWritableKeyPath<AppRouter, [AppRoute]>, fromRoot: Bool = true) {
+        if isSplit && fromRoot {
+            self[keyPath: path] = [route]
+        } else {
+            self[keyPath: path].append(route)
         }
     }
 
     func openGrammarLesson(id: String) {
         selection = .grammar
-        grammarPath.append(.grammarLesson(id: id))
+        push(.grammarLesson(id: id), onto: \.grammarPath)
     }
 
     func startVocabularyReview() {
         selection = .practice
-        practicePath.append(.vocabularyReview)
+        push(.vocabularyReview, onto: \.practicePath)
     }
 
     func startSpeaking() {
         selection = .practice
-        practicePath.append(.speaking)
+        push(.speaking, onto: \.practicePath)
     }
 
     func startListening() {
         selection = .practice
-        practicePath.append(.listening)
+        push(.listening, onto: \.practicePath)
     }
 
     func startQuiz() {
         selection = .practice
-        practicePath.append(.quiz)
+        push(.quiz, onto: \.practicePath)
     }
 
     func startSkillsCheck() {
         selection = .practice
-        practicePath.append(.skillsCheck)
+        push(.skillsCheck, onto: \.practicePath)
     }
 
     func startConversation() {
         selection = .practice
-        practicePath.append(.conversation)
+        push(.conversation, onto: \.practicePath)
     }
 
     func startImproveSentence() {
         selection = .practice
-        practicePath.append(.improveSentence)
+        push(.improveSentence, onto: \.practicePath)
     }
 
     func startQuizMe() {
         selection = .practice
-        practicePath.append(.quizMe)
+        push(.quizMe, onto: \.practicePath)
+    }
+
+    func openReadingStudio() {
+        selection = .practice
+        push(.readingStudio, onto: \.practicePath)
     }
 }

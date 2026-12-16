@@ -94,3 +94,85 @@ import Testing
         #expect(store.nextLessonID() == "place")
     }
 }
+
+@Suite struct GrammarReviewStoreTests {
+    private let day: TimeInterval = 86_400
+    private let now = Date(timeIntervalSince1970: 1_000_000)
+
+    private func store() -> GrammarReviewStore {
+        GrammarReviewStore(defaults: UserDefaults(suiteName: "grammar-review-\(UUID().uuidString)")!)
+    }
+
+    @Test func mistakeIsDueTomorrow() {
+        let store = store()
+        store.recordWrong(lessonID: "articles", index: 2, now: now)
+        #expect(store.due(now: now).isEmpty)
+        #expect(store.due(now: now + day) == [GrammarReviewItem(lessonID: "articles", index: 2)])
+    }
+
+    @Test func correctAnswersStepOneThreeSevenThenRemove() {
+        let store = store()
+        let item = GrammarReviewItem(lessonID: "articles", index: 0)
+        store.recordWrong(lessonID: item.lessonID, index: item.index, now: now)
+        store.recordCorrect(item, now: now + day)
+        #expect(store.due(now: now + day * 3.9).isEmpty)
+        #expect(store.due(now: now + day * 4) == [item])
+        store.recordCorrect(item, now: now + day * 4)
+        #expect(store.due(now: now + day * 10.9).isEmpty)
+        #expect(store.due(now: now + day * 11) == [item])
+        store.recordCorrect(item, now: now + day * 11)
+        #expect(store.due(now: now + day * 1000).isEmpty)
+    }
+
+    @Test func wrongDuringReviewResetsToOneDay() {
+        let store = store()
+        let item = GrammarReviewItem(lessonID: "articles", index: 0)
+        store.recordWrong(lessonID: item.lessonID, index: item.index, now: now)
+        store.recordCorrect(item, now: now + day)
+        store.recordWrong(lessonID: item.lessonID, index: item.index, now: now + day)
+        #expect(store.due(now: now + day * 2) == [item])
+    }
+}
+
+@Suite struct GrammarAnswerTests {
+    @Test func ignoresCaseSpacingAndFinalDot() {
+        #expect(GrammarAnswer.matches("  Will  Come. ", "will come"))
+    }
+
+    @Test func acceptsEitherApostropheAndFullForms() {
+        #expect(GrammarAnswer.matches("doesn't", "doesn’t"))
+        #expect(GrammarAnswer.matches("does not", "doesn’t"))
+        #expect(GrammarAnswer.matches("will not", "won't"))
+        #expect(GrammarAnswer.matches("cannot", "can’t"))
+        #expect(GrammarAnswer.matches("I am", "I'm"))
+    }
+
+    @Test func rejectsWrongAnswers() {
+        #expect(!GrammarAnswer.matches("came", "comes"))
+        #expect(!GrammarAnswer.matches("", "on"))
+        #expect(!GrammarAnswer.matches("isn't", "doesn’t"))
+    }
+
+    @Test func everyGapQuestionHasTypeableAnswer() {
+        for lesson in GrammarCatalog.all {
+            for item in lesson.exercises where item.prompt.contains("___") {
+                #expect(!GrammarAnswer.normalized(item.options[item.answer]).isEmpty, "\(lesson.id): \(item.prompt)")
+            }
+        }
+    }
+}
+
+@Suite struct CollocationCatalogTests {
+    @Test func everyCollocationIsUniqueAndUsedInItsExample() {
+        let all = CollocationCatalog.all
+        #expect(all.count == 180)
+        #expect(Set(all.map(\.phrase)).count == all.count)
+        for item in all {
+            // The last word (noun, adjective, or preposition) must appear in the hand-written example.
+            let key = item.phrase.split(separator: " ").last.map(String.init) ?? ""
+            #expect(item.example.localizedCaseInsensitiveContains(key) || key == "someone's", "\(item.phrase)")
+            #expect(item.wrong != item.phrase, "\(item.phrase)")
+        }
+        #expect(CollocationCatalog.groups.count == 15)
+    }
+}

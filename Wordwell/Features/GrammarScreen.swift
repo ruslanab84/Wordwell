@@ -9,6 +9,7 @@ struct GrammarScreen: View {
     let settings: any LearningSettingsRepository
     @State private var level: GrammarCEFR?
     @State private var query = ""
+    @State private var reviewDue = 0
 
     private var results: [GrammarLesson] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -28,9 +29,7 @@ struct GrammarScreen: View {
                     WordwellBodyText("No lessons match “\(query)”.", secondary: true)
                 }
                 ForEach(results) { lesson in
-                    NavigationLink {
-                        GrammarLessonScreen(lesson: lesson, settings: settings)
-                    } label: {
+                    RouteLink(route: AppRoute.grammarLesson(id: lesson.id)) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(lesson.title)
                                 .font(WordwellType.body.weight(.semibold))
@@ -53,9 +52,18 @@ struct GrammarScreen: View {
             }
             .pickerStyle(.segmented)
 
-            NavigationLink {
-                GrammarMistakesScreen(settings: settings)
-            } label: {
+            if reviewDue > 0 {
+                RouteLink(route: .grammarReview) {
+                    WordwellListRow(title: "Review mistakes",
+                                    detail: "\(reviewDue) \(reviewDue == 1 ? "question" : "questions") due") {
+                        Image(systemName: "arrow.counterclockwise")
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Value links only: a closure link in a path-bound stack stays above every later path entry.
+            NavigationLink(value: AppRoute.grammarMistakes) {
                 WordwellListRow(title: "Common mistakes",
                                 detail: "Quick fixes from every lesson, searchable") {
                     Image(systemName: "exclamationmark.bubble")
@@ -63,10 +71,16 @@ struct GrammarScreen: View {
             }
             .buttonStyle(.plain)
 
+            NavigationLink(value: AppRoute.collocations) {
+                WordwellListRow(title: "Collocations",
+                                detail: "\(CollocationCatalog.all.count) word partners · make a decision, heavy rain") {
+                    Image(systemName: "link.badge.plus")
+                }
+            }
+            .buttonStyle(.plain)
+
             ForEach(categories) { category in
-                NavigationLink {
-                    GrammarCategoryScreen(category: category, level: level, settings: settings)
-                } label: {
+                NavigationLink(value: AppRoute.grammarCategory(category, level: level)) {
                     let count = GrammarCatalog.lessons(in: category, level: level).count
                     WordwellListRow(title: category.rawValue,
                                     detail: "\(count) \(count == 1 ? "lesson" : "lessons") · \(category.summary)") {
@@ -78,6 +92,7 @@ struct GrammarScreen: View {
             }
         }
         .searchable(text: $query, prompt: "Search lessons")
+        .onAppear { reviewDue = GrammarReviewStore().due().count }
     }
 }
 
@@ -95,7 +110,7 @@ struct GrammarLessonRoute: View {
     }
 }
 
-private struct GrammarMistakesScreen: View {
+struct GrammarMistakesScreen: View {
     let settings: any LearningSettingsRepository
     @State private var query = ""
 
@@ -110,9 +125,7 @@ private struct GrammarMistakesScreen: View {
     var body: some View {
         FeaturePage(title: "Common mistakes", subtitle: "Tap a mistake to open its lesson") {
             ForEach(lessons) { lesson in
-                NavigationLink {
-                    GrammarLessonScreen(lesson: lesson, settings: settings)
-                } label: {
+                RouteLink(route: AppRoute.grammarLesson(id: lesson.id)) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(lesson.title)
                             .font(WordwellType.body.weight(.semibold))
@@ -132,7 +145,7 @@ private struct GrammarMistakesScreen: View {
     }
 }
 
-private struct GrammarCategoryScreen: View {
+struct GrammarCategoryScreen: View {
     let category: GrammarCategory
     let level: GrammarCEFR?
     let settings: any LearningSettingsRepository
@@ -150,9 +163,7 @@ private struct GrammarCategoryScreen: View {
                 .accessibilityAddTraits(.isHeader)
 
             ForEach(Array(GrammarCatalog.lessons(in: category, level: level).enumerated()), id: \.element.id) { _, lesson in
-                NavigationLink {
-                    GrammarLessonScreen(lesson: lesson, settings: settings)
-                } label: {
+                RouteLink(route: AppRoute.grammarLesson(id: lesson.id)) {
                     HStack(spacing: 12) {
                         Image(systemName: category.symbol)
                             .frame(width: 24, height: 24)
@@ -169,6 +180,11 @@ private struct GrammarCategoryScreen: View {
                                 .foregroundStyle(WordwellColor.secondaryText)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        if !lesson.isFree && !PremiumAccess.shared.isPremium {
+                            Image(systemName: "lock")
+                                .foregroundStyle(WordwellColor.mutedIcon)
+                                .accessibilityLabel("Premium lesson")
+                        }
                         if GrammarProgressStore().isDone(lesson.id) {
                             Image(systemName: "checkmark.circle")
                                 .foregroundStyle(WordwellColor.ink)
@@ -212,6 +228,19 @@ private struct GrammarLessonScreen: View {
     private enum AIPhase: Equatable { case idle, loading, answer(String), unavailable, failed }
 
     var body: some View {
+        // Every way into a lesson ends here, so this one check gates the whole course past A1.
+        if lesson.isFree || PremiumAccess.shared.isPremium {
+            content
+        } else {
+            FeaturePage(title: lesson.title, subtitle: lesson.summary) {
+                levelBadge(for: lesson.cefr)
+                PremiumLockedCard(title: "This lesson is part of Verbalex Premium",
+                                  detail: "All A1 lessons are free. Premium unlocks every level.")
+            }
+        }
+    }
+
+    private var content: some View {
         FeaturePage(title: lesson.title, subtitle: lesson.summary) {
             levelBadge(for: lesson.cefr)
 
@@ -251,13 +280,12 @@ private struct GrammarLessonScreen: View {
             }
             GrammarPractice(lesson: lesson, settings: settings)
             related
-            aiExplanation
+            AIGate { aiExplanation.task { await loadAIAccess() } }
             if lesson.id == "phrasal-verbs" {
                 PhrasalVerbGallery()
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .task { await loadAIAccess() }
         .onDisappear { stopAI() }
     }
 
@@ -268,9 +296,7 @@ private struct GrammarLessonScreen: View {
         if !lessons.isEmpty {
             section("Related lessons") {
                 ForEach(lessons) { other in
-                    NavigationLink {
-                        GrammarLessonScreen(lesson: other, settings: settings)
-                    } label: {
+                    NavigationLink(value: AppRoute.grammarLesson(id: other.id)) {
                         HStack {
                             Text(other.title)
                                 .font(WordwellType.body)
@@ -344,6 +370,8 @@ private struct GrammarLessonScreen: View {
         aiTask = Task {
             await loadAIAccess()
             guard aiAccess == .ready, !Task.isCancelled else { aiPhase = .idle; return }
+            guard PremiumAccess.shared.unlock() else { aiPhase = .idle; return }
+            let language = try? await settings.profile().explanationLanguage
             let context = GrammarLessonContext(
                 id: lesson.id, title: lesson.title, level: lesson.cefr.label,
                 use: lesson.use, form: lesson.form,
@@ -351,7 +379,7 @@ private struct GrammarLessonScreen: View {
                 commonMistake: lesson.commonMistake
             )
             do {
-                let answer = try await GrammarAI.explain(context)
+                let answer = try await GrammarAI.explain(context, languageCode: language)
                 try Task.checkCancellation()
                 aiPhase = .answer(answer)
             } catch is CancellationError {
@@ -386,6 +414,86 @@ private struct GrammarLessonScreen: View {
 }
 
 /// Wrong / right / why. Meaning is carried by icon and label, not colour.
+struct CollocationsScreen: View {
+    @State private var query = ""
+
+    private var items: [Collocation] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? CollocationCatalog.all : CollocationCatalog.all.filter {
+            [$0.phrase, $0.example, $0.group].contains { $0.localizedCaseInsensitiveContains(q) }
+        }
+    }
+
+    var body: some View {
+        FeaturePage(title: "Collocations", subtitle: "Words that naturally go together") {
+            if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                ForEach(CollocationCatalog.groups, id: \.self) { group in
+                    let rows = CollocationCatalog.all.filter { $0.group == group }
+                    RouteLink(route: .collocationGroup(group)) {
+                        WordwellListRow(title: group.capitalized,
+                                        detail: "\(rows.count) · \(rows.prefix(2).map(\.phrase).joined(separator: ", "))") {
+                            Image(systemName: "link")
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                let shown = items
+                if shown.isEmpty {
+                    WordwellBodyText("No collocations match “\(query)”.", secondary: true)
+                }
+                ForEach(shown) { CollocationRow(item: $0) }
+            }
+        }
+        .searchable(text: $query, prompt: "Search collocations")
+    }
+}
+
+struct CollocationGroupScreen: View {
+    let group: String
+    let items: [Collocation]
+
+    var body: some View {
+        FeaturePage(title: group.capitalized, subtitle: "\(items.count) collocations") {
+            ForEach(items) { CollocationRow(item: $0) }
+        }
+    }
+}
+
+private struct CollocationRow: View {
+    let item: Collocation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(item.phrase)
+                .font(WordwellType.body.weight(.semibold))
+                .foregroundStyle(WordwellColor.ink)
+            Text(item.example)
+                .font(WordwellType.body)
+                .foregroundStyle(WordwellColor.ink)
+            if let more = item.example2 {
+                Text(more)
+                    .font(WordwellType.meta)
+                    .foregroundStyle(WordwellColor.secondaryText)
+            }
+            if let wrong = item.wrong {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .accessibilityLabel("Not")
+                    Text(wrong).strikethrough()
+                }
+                .font(WordwellType.meta)
+                .foregroundStyle(WordwellColor.secondaryText)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: WordwellLayout.minimumTouchTarget, alignment: .leading)
+        .padding(.vertical, WordwellLayout.rowPadding)
+        .overlay(alignment: .bottom) { WordwellColor.border.frame(height: 1) }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct GrammarMistakeView: View {
     let mistake: GrammarMistake
 
@@ -418,14 +526,10 @@ private struct GrammarMistakeView: View {
 private struct GrammarPractice: View {
     let lesson: GrammarLesson
     let settings: any LearningSettingsRepository
-    private var lessonID: String { lesson.id }
-    private let store = GrammarProgressStore()
-    @State private var index = 0
-    @State private var picked: Int?
-    @State private var score = 0
-    @State private var finished = false
 
-    private var items: [GrammarExercise] { GrammarExercises.items(for: lessonID) }
+    private var items: [GrammarReviewItem] {
+        GrammarExercises.items(for: lesson.id).indices.map { GrammarReviewItem(lessonID: lesson.id, index: $0) }
+    }
 
     var body: some View {
         if !items.isEmpty {
@@ -434,23 +538,79 @@ private struct GrammarPractice: View {
                     .font(WordwellType.sectionLabel)
                     .foregroundStyle(WordwellColor.ink)
                     .accessibilityAddTraits(.isHeader)
-                WordwellCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if finished { summary } else { question(items[index]) }
-                    }
-                }
+                WordwellCard { GrammarQuiz(items: items, isReview: false, settings: settings) }
+            }
+        }
+    }
+}
+
+struct GrammarReviewScreen: View {
+    let settings: any LearningSettingsRepository
+    @State private var items = GrammarReviewStore().due()
+
+    var body: some View {
+        FeaturePage(title: "Review mistakes", subtitle: "Questions you missed come back after 1, 3 and 7 days") {
+            if items.isEmpty {
+                WordwellBodyText("Nothing to review right now.", secondary: true)
+            } else {
+                WordwellCard { GrammarQuiz(items: items, isReview: true, settings: settings) }
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Multiple-choice run over practice questions. Wrong answers join the review queue;
+/// in review mode every answer moves the question along (or back) in the queue.
+private struct GrammarQuiz: View {
+    let items: [GrammarReviewItem]
+    let isReview: Bool
+    let settings: any LearningSettingsRepository
+    private let progress = GrammarProgressStore()
+    private let review = GrammarReviewStore()
+    @State private var index = 0
+    @State private var picked: Int?
+    @State private var score = 0
+    @State private var finished = false
+    @State private var typed = ""
+    /// Wrong typed answer (nil while unanswered or answered by choice).
+    @State private var typedWrong: String?
+    @AppStorage("grammar.practice.typing") private var typing = false
+
+    private var answered: Bool { picked != nil || typedWrong != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Answer by", selection: $typing) {
+                Text("Choose").tag(false)
+                Text("Type").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .disabled(answered)
+            if finished {
+                summary
+            } else if let exercise = items[index].exercise {
+                question(exercise, lesson: GrammarCatalog.all.first { $0.id == items[index].lessonID })
             }
         }
     }
 
     @ViewBuilder
-    private func question(_ item: GrammarExercise) -> some View {
+    private func question(_ item: GrammarExercise, lesson: GrammarLesson?) -> some View {
         Text("Question \(index + 1) of \(items.count)")
             .font(WordwellType.meta)
             .foregroundStyle(WordwellColor.secondaryText)
+        if isReview, let lesson {
+            Text(lesson.title)
+                .font(WordwellType.meta)
+                .foregroundStyle(WordwellColor.secondaryText)
+        }
         Text(item.prompt)
             .font(WordwellType.body.weight(.semibold))
             .foregroundStyle(WordwellColor.ink)
+        if typing && item.prompt.contains("___") {
+            typedAnswer(item)
+        } else {
         ForEach(item.options.indices, id: \.self) { option in
             Button { choose(option, in: item) } label: {
                 HStack {
@@ -473,13 +633,14 @@ private struct GrammarPractice: View {
             .buttonStyle(.plain)
             .disabled(picked != nil)
         }
-        if picked != nil {
+        }
+        if answered {
             WordwellBodyText(item.explanation, secondary: true)
-            if let picked, picked != item.answer {
+            if let chosen = typedWrong ?? picked.flatMap({ $0 == item.answer ? nil : item.options[$0] }), let lesson {
                 ExplainMistakeCard(
                     mistake: MistakeContext(
                         kind: .grammar, topic: lesson.title, prompt: item.prompt,
-                        chosen: item.options[picked], correct: item.options[item.answer],
+                        chosen: chosen, correct: item.options[item.answer],
                         fact: "\(lesson.use) \(lesson.form) \(item.explanation)"),
                     settings: settings)
                     .id(index)
@@ -489,27 +650,75 @@ private struct GrammarPractice: View {
         }
     }
 
+    @ViewBuilder
+    private func typedAnswer(_ item: GrammarExercise) -> some View {
+        TextField("Type the missing words", text: $typed)
+            .font(WordwellType.body)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.done)
+            .onSubmit { check(item) }
+            .padding(.horizontal, 14)
+            .frame(minHeight: WordwellLayout.minimumTouchTarget)
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(WordwellColor.ink, lineWidth: 1) }
+            .disabled(answered)
+        if answered {
+            Label(typedWrong == nil ? "Correct" : "Answer: \(item.options[item.answer])",
+                  systemImage: typedWrong == nil ? "checkmark" : "xmark")
+                .font(WordwellType.body.weight(.semibold))
+                .foregroundStyle(WordwellColor.ink)
+        } else {
+            Button("Check") { check(item) }
+                .buttonStyle(WordwellButtonStyle(.primary))
+                .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+    }
+
+    private func check(_ item: GrammarExercise) {
+        guard !answered, !typed.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        if GrammarAnswer.matches(typed, item.options[item.answer]) {
+            choose(item.answer, in: item)
+        } else {
+            typedWrong = typed
+            record(correct: false)
+        }
+    }
+
     private var summary: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("\(score) of \(items.count) correct")
                 .font(WordwellType.cardHeadline)
                 .foregroundStyle(WordwellColor.ink)
-            Button("Try again") { index = 0; picked = nil; score = 0; finished = false }
-                .buttonStyle(WordwellButtonStyle(.secondary))
+            if !isReview {
+                Button("Try again") { index = 0; picked = nil; typed = ""; typedWrong = nil; score = 0; finished = false }
+                    .buttonStyle(WordwellButtonStyle(.secondary))
+            }
         }
     }
 
     private func choose(_ option: Int, in item: GrammarExercise) {
         picked = option
-        if option == item.answer { score += 1 }
+        record(correct: option == item.answer)
+    }
+
+    private func record(correct: Bool) {
+        let current = items[index]
+        if correct {
+            score += 1
+            if isReview { review.recordCorrect(current) }
+        } else {
+            review.recordWrong(lessonID: current.lessonID, index: current.index)
+        }
     }
 
     private func advance() {
         picked = nil
+        typed = ""
+        typedWrong = nil
         if index + 1 < items.count {
             index += 1
         } else {
-            store.record(lessonID, score: score)
+            if !isReview, let lessonID = items.first?.lessonID { progress.record(lessonID, score: score) }
             finished = true
         }
     }

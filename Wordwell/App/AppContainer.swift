@@ -16,6 +16,8 @@ struct AppContainer {
     let conversation: (any ConversationService)?
     let mistakeExplainer: (any MistakeExplainerService)?
     let semanticSearch: (any SemanticSearchService)?
+    let storyGenerator: any StoryGeneratorService
+    let storyRepository: any StoryRepository
     let speechRecognizer: OnDeviceSpeechRecognizer
     let pronunciationPlayer: PronunciationPlayer
 
@@ -31,6 +33,8 @@ struct AppContainer {
         conversation: (any ConversationService)?,
         mistakeExplainer: (any MistakeExplainerService)?,
         semanticSearch: (any SemanticSearchService)?,
+        storyGenerator: any StoryGeneratorService,
+        storyRepository: any StoryRepository,
         speechRecognizer: OnDeviceSpeechRecognizer,
         pronunciationPlayer: PronunciationPlayer
     ) {
@@ -45,6 +49,8 @@ struct AppContainer {
         self.conversation = conversation
         self.mistakeExplainer = mistakeExplainer
         self.semanticSearch = semanticSearch
+        self.storyGenerator = storyGenerator
+        self.storyRepository = storyRepository
         self.speechRecognizer = speechRecognizer
         self.pronunciationPlayer = pronunciationPlayer
     }
@@ -77,6 +83,12 @@ struct AppContainer {
         } else {
             semanticSearch = nil
         }
+        let storyGenerator: any StoryGeneratorService
+        if #available(iOS 26.0, *) {
+            storyGenerator = ResilientStoryGenerator(primary: FoundationModelsStoryGenerator())
+        } else {
+            storyGenerator = UnavailableStoryGenerator(reason: .osTooOld)
+        }
         let primary: any LearningAI
         if #available(iOS 26.0, *) {
             primary = FoundationModelsLearningAI(dictionary: lookup)
@@ -98,6 +110,8 @@ struct AppContainer {
             conversation: conversation,
             mistakeExplainer: mistakeExplainer,
             semanticSearch: semanticSearch,
+            storyGenerator: storyGenerator,
+            storyRepository: (try? LocalStoryRepository()) ?? UnavailableStoryRepository(),
             speechRecognizer: OnDeviceSpeechRecognizer(),
             pronunciationPlayer: PronunciationPlayer()
         )

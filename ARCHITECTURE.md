@@ -1,11 +1,11 @@
-# Wordwell implementation architecture
+# Verbalex implementation architecture
 
 [Docs/01_ARCHITECTURE.md](Docs/01_ARCHITECTURE.md), [Docs/03_AI_FEATURES.md](Docs/03_AI_FEATURES.md), and [Docs/04_SVG_ASSET_SPEC.json](Docs/04_SVG_ASSET_SPEC.json) define the product architecture. [design.md](design.md) is the single visual source; `Docs/02_DESIGN.md` points to it. The later user correction makes `design.md` authoritative for SVG appearance, while the JSON schema defines binding metadata and allowed screen contexts.
 
 ## Modules and dependency direction
 
 ```text
-Wordwell app target (AppContainer, AppRouter, feature Views/ViewModels)
+Verbalex app target (AppContainer, AppRouter, feature Views/ViewModels)
   ├── WordwellDomain           Foundation-only models and contracts
   ├── WordwellDesign           SwiftUI tokens, fonts, shared visuals
   ├── WordwellData ──────────→ WordwellDomain
@@ -48,6 +48,14 @@ The existing Fraunces/Work Sans files and basic tokens are isolated in `Wordwell
 - **Progress:** `GrammarProgressStore` keeps each lesson's best exercise score in `UserDefaults` and picks the weakest lesson for the Practice tab. It is not behind a repository contract yet; move it to `WordwellDomain` + a local repository if grammar progress needs to sync or feed Profile statistics.
 - **UI:** `GrammarScreen.swift` in the app target holds the category list, level filter, lesson search, the common-mistakes index, lesson detail with practice, and the on-device "Explain with AI" action (`GrammarAI` in `Docs/`). `AppRoute.grammarLesson(id:)` opens a lesson from other tabs.
 - **Tests:** `GrammarTests` in `WordwellArchitectureTests` check catalog integrity (ids, counts, CEFR order, related ids), exercise validity (answer index, distinct options), mistake completeness, and the progress store. They cannot judge whether the English in an exercise is correct.
+
+## Reading Studio
+
+- **Layers:** story, quiz and stats rules (`StoryQuiz`, `StoryStats`, first-answer logic) are pure code in `WordwellDomain`. `LocalStoryRepository` in `WordwellData` stores stories. The reader, library and quiz screens and `StoryQuizModel` live in the app target and receive only contracts.
+- **`StoryRepository.update(id:_:)`:** an atomic read-modify-write. The reader, library and quiz all edit the same story (reading position, favorite, `checkedAt`, attempts), so each applies its own change through `update` instead of saving a stale copy.
+- **First answer counts:** the first answer to a word in a story is recorded in the progress history and moves its review schedule; it is claimed by setting `StoryWord.checkedAt`, and released again if recording fails. Later answers are practice only. Comprehension questions never touch the schedule. The quiz calls no AI and spends no quota.
+- **Attempts:** finished quiz runs are stored inside the `Story` (`attempts`, optional, so older stories decode unchanged). Deleting a story deletes its attempts, not the recorded answers. The library stats come from `StoryStats(stories:)`.
+- **Reading time:** the reader counts time only while the story is on screen in the active app and records it through `ProgressRepository.recordReading`, so it counts toward the daily goal, streak and weekly activity and survives deleting the story. `StoryReading.creditedSeconds` ignores stretches under 10 seconds and caps each uninterrupted stretch at 30 words a minute; leaving the reader or the app ends a stretch.
 
 ## Ordered phases
 

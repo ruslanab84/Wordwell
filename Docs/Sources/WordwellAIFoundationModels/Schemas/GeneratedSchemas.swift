@@ -10,9 +10,9 @@ import FoundationModels
 struct GExplanation {
     @Guide(description: "ID of the explained sense copied from SENSES, for example s1")
     var senseID: String
-    @Guide(description: "Plain explanation for the learner, at most two short sentences")
+    @Guide(description: "Plain explanation of what the word means, at most two short sentences, written in the required response language. Never answer with only a language name")
     var explanation: String
-    @Guide(description: "Short everyday comparison that makes the meaning memorable, or an empty string")
+    @Guide(description: "Short everyday comparison that makes the meaning memorable, written in the required response language, or an empty string")
     var analogy: String
     @Guide(description: "Natural English sentences that use the headword", .count(2))
     var examples: [String]
@@ -46,11 +46,11 @@ struct GComparisonExample {
 @available(iOS 26.0, macOS 26.0, *)
 @Generable
 struct GComparison {
-    @Guide(description: "The main difference in one sentence")
+    @Guide(description: "The main difference in one sentence, in the required response language")
     var coreDifference: String
-    @Guide(description: "When to use word A, one sentence")
+    @Guide(description: "The situation where word A fits, as a short phrase that completes 'Use A when ...'. Do not repeat 'Use' or the word; start with the situation itself")
     var useFirstWhen: String
-    @Guide(description: "When to use word B, one sentence")
+    @Guide(description: "The situation where word B fits, as a short phrase that completes 'Use B when ...'. Do not repeat 'Use' or the word; start with the situation itself")
     var useSecondWhen: String
     @Guide(description: "One example for each word", .count(2))
     var examples: [GComparisonExample]
@@ -63,7 +63,7 @@ struct GMistake {
     var incorrect: String
     @Guide(description: "Corrected sentence using the headword")
     var correct: String
-    @Guide(description: "Why it is wrong, one short sentence")
+    @Guide(description: "Why it is wrong, one short sentence, in the required response language")
     var explanation: String
 }
 
@@ -93,9 +93,9 @@ struct GIssue {
     var kind: GIssueKind
     @Guide(description: "Exact wrong fragment copied from the learner text")
     var fragment: String
-    @Guide(description: "Corrected fragment")
+    @Guide(description: "Corrected fragment, always in English")
     var fix: String
-    @Guide(description: "Short reason, one sentence")
+    @Guide(description: "Short reason, one sentence, in the required response language")
     var explanation: String
 }
 
@@ -120,13 +120,13 @@ struct GSpeakingPrompt {
 @available(iOS 26.0, macOS 26.0, *)
 @Generable
 struct GSpeakingFeedback {
-    @Guide(description: "Overall feedback, one or two kind sentences")
+    @Guide(description: "Overall feedback, one or two kind sentences, in the required response language")
     var summary: String
-    @Guide(description: "What the learner did well", .maximumCount(2))
+    @Guide(description: "What the learner did well, in the required response language", .maximumCount(2))
     var strengths: [String]
     @Guide(.maximumCount(3))
     var mistakes: [GIssue]
-    @Guide(description: "Improved answer close to the learner's ideas, using the target words, at most 4 sentences")
+    @Guide(description: "Improved answer close to the learner's ideas, always in English, using the target words, at most 4 sentences")
     var betterAnswer: String
 }
 
@@ -137,7 +137,7 @@ struct GWeeklyInsight {
     var headline: String
     @Guide(description: "One sentence about the week, using only given numbers")
     var observation: String
-    @Guide(description: "One concrete action for next week")
+    @Guide(description: "One concrete action for next week, in the required response language")
     var recommendation: String
 }
 #endif

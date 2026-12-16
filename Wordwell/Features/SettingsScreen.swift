@@ -1,5 +1,6 @@
 import SwiftUI
 import WordwellAICore
+import WordwellAIFoundationModels
 import WordwellDesign
 import WordwellDomain
 
@@ -20,23 +21,21 @@ enum AppAppearance: String, CaseIterable {
 struct SettingsScreen: View {
     let settings: any LearningSettingsRepository
     let progress: any ProgressRepository
-    let ai: any LearningAI
     let notifications: DailyWordNotifications
     @Binding var appearance: AppAppearance
 
+    @Environment(\.aiDeviceStatus) private var aiStatus
     @State private var profile: LearningProfile?
-    @State private var aiAvailable = false
     @State private var loadFailed = false
     @State private var saveFailed = false
     @State private var saving = false
+    @State private var premium = PremiumAccess.shared
     @State private var notificationFailed = false
     @State private var permissionDenied = false
-
-    private let languages = ["en": "English", "ru": "Russian", "az": "Azerbaijani",
-                             "es": "Spanish", "fr": "French", "de": "German"]
+    @State private var showPrivacyPolicy = false
 
     var body: some View {
-        FeaturePage(title: "Settings", subtitle: "Make Wordwell work for you") {
+        FeaturePage(title: "Settings", subtitle: "Make Verbalex work for you") {
             if loadFailed {
                 WordwellBodyText("Settings could not be loaded.", secondary: true)
                 Button("Try again") { Task { await load() } }
@@ -52,14 +51,16 @@ struct SettingsScreen: View {
                         Image(systemName: "text.book.closed")
                     }
                 }
-                Menu {
-                    ForEach(languages.keys.sorted(), id: \.self) { code in
-                        Button(languages[code] ?? code) { change { $0.explanationLanguage = code } }
-                    }
-                } label: {
-                    WordwellListRow(title: "Explanation language",
-                                    detail: languages[profile.explanationLanguage] ?? profile.explanationLanguage) {
-                        Image(systemName: "globe")
+                if aiStatus.showsAI {
+                    Menu {
+                        ForEach(onDeviceSupportedLanguages(SupportedLanguages.all), id: \.code) { language in
+                            Button(language.name) { change { $0.explanationLanguage = language.code } }
+                        }
+                    } label: {
+                        WordwellListRow(title: "Explanation language",
+                                        detail: SupportedLanguages.name(for: profile.explanationLanguage)) {
+                            Image(systemName: "globe")
+                        }
                     }
                 }
                 Menu {
@@ -92,17 +93,26 @@ struct SettingsScreen: View {
                         Image(systemName: "bell")
                     }
                 }
-                WordwellBodyText("Starting tomorrow, get a word with its transcription in each notification, between 9 AM and 8 PM. Open Wordwell every few days to keep new words scheduled.", secondary: true)
-                Menu {
-                    Button("All topics") { change { $0.wordTopicID = nil } }
-                    ForEach(VocabularyTopic.all) { topic in
-                        Button(topic.title, systemImage: topic.symbol) { change { $0.wordTopicID = topic.id } }
+                WordwellBodyText("Starting tomorrow, get a word with its transcription in each notification, between 9 AM and 8 PM. Open Verbalex every few days to keep new words scheduled.", secondary: true)
+                if premium.isPremium {
+                    Menu {
+                        Button("All topics") { change { $0.wordTopicID = nil } }
+                        ForEach(VocabularyTopic.all) { topic in
+                            Button(topic.title, systemImage: topic.symbol) { change { $0.wordTopicID = topic.id } }
+                        }
+                    } label: {
+                        let topic = VocabularyTopic.all.first { $0.id == profile.wordTopicID }
+                        WordwellListRow(title: "Word topic", detail: topic?.title ?? "All topics") {
+                            Image(systemName: topic?.symbol ?? "square.grid.2x2")
+                        }
                     }
-                } label: {
-                    let topic = VocabularyTopic.all.first { $0.id == profile.wordTopicID }
-                    WordwellListRow(title: "Word topic", detail: topic?.title ?? "All topics") {
-                        Image(systemName: topic?.symbol ?? "square.grid.2x2")
+                } else {
+                    Button { premium.showPaywall() } label: {
+                        WordwellListRow(title: "Word topic", detail: "Premium") {
+                            Image(systemName: "lock")
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
                 WordwellBodyText("Words on Home and in notifications come from this topic.", secondary: true)
 
@@ -117,20 +127,36 @@ struct SettingsScreen: View {
                     }
                 }
 
-                sectionTitle("On-device AI")
-                Toggle("On-device AI (Apple Intelligence)", isOn: Binding(
-                    get: { profile.aiEnabled && aiAvailable },
-                    set: { enabled in change { $0.aiEnabled = enabled } }
-                ))
-                .toggleStyle(WordwellToggleStyle())
-                .disabled(!aiAvailable || saving)
-                WordwellBodyText(aiAvailable
-                    ? "Runs entirely on this device. You can turn it off at any time."
-                    : "Apple Intelligence is unavailable on this device. Dictionary and practice still work offline.", secondary: true)
+                if aiStatus.showsAI {
+                    sectionTitle("On-device AI")
+                    Toggle("On-device AI (Apple Intelligence)", isOn: Binding(
+                        get: { profile.aiEnabled && aiStatus == .ready },
+                        set: { enabled in change { $0.aiEnabled = enabled } }
+                    ))
+                    .toggleStyle(WordwellToggleStyle())
+                    .disabled(aiStatus != .ready || saving)
+                    WordwellBodyText(aiStatus == .ready
+                        ? "Runs entirely on this device. You can turn it off at any time."
+                        : aiStatus.message, secondary: true)
+                }
+
+                sectionTitle("Privacy")
+                Button { showPrivacyPolicy = true } label: {
+                    WordwellListRow(title: "Privacy Policy", detail: "How Verbalex handles your data") {
+                        Image(systemName: "hand.raised")
+                    }
+                }
+                .buttonStyle(.plain)
+                #if DEBUG
+                sectionTitle("Debug")
+                Toggle("Force Premium", isOn: $premium.debugForcePremium)
+                    .toggleStyle(WordwellToggleStyle())
+                #endif
             } else {
                 ProgressView("Loading settings")
             }
         }
+        .sheet(isPresented: $showPrivacyPolicy) { PrivacyPolicyScreen() }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -152,7 +178,7 @@ struct SettingsScreen: View {
         .alert("Could not schedule words", isPresented: $notificationFailed) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Your choice was saved. Open Wordwell again to retry scheduling notifications.")
+            Text("Your choice was saved. Open Verbalex again to retry scheduling notifications.")
         }
     }
 
@@ -167,9 +193,12 @@ struct SettingsScreen: View {
         do {
             var loaded = try await settings.profile()
             loaded.dailyGoalMinutes = try await progress.dailyGoalMinutes()
+            let supported = onDeviceSupportedLanguages(SupportedLanguages.all).map(\.code)
+            let needsLanguageReset = !supported.contains(loaded.explanationLanguage)
             profile = loaded
-            aiAvailable = await ai.availability(languageCode: "en") == .available
             loadFailed = false
+            // The model reports no languages while Apple Intelligence is off; keep the learner's choice.
+            if needsLanguageReset, aiStatus == .ready { change { $0.explanationLanguage = "en" } }
         } catch {
             loadFailed = true
         }
@@ -204,6 +233,41 @@ struct SettingsScreen: View {
                 await load()
             }
             saving = false
+        }
+    }
+}
+
+private struct PrivacyPolicyScreen: View {
+    @Environment(\.dismiss) private var dismiss
+
+    private let sections: [(String, String)] = [
+        ("Summary", "Verbalex has no accounts, advertising, analytics or tracking. The app does not send your data to us or to anyone else."),
+        ("Data on your device", "Your level, settings, saved words, search history and practice progress are stored only on this device. Deleting the app deletes them. Device backups you make may include them."),
+        ("Microphone and speech", "If you use speaking practice, iOS asks for access to the microphone and speech recognition. Your speech is transcribed on this device and is not sent to us."),
+        ("On-device AI", "AI features use Apple Intelligence models that run on this device. Your text is not sent to us or to a third-party AI service."),
+        ("Notifications", "Word notifications are scheduled on this device. You can turn them off in Settings."),
+        ("Subscriptions", "Apple processes purchases and manages subscriptions under its own privacy policy. We do not receive your payment details."),
+        ("Contact", "For privacy questions, use the support link on the Verbalex App Store page."),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            FeaturePage(title: "Privacy Policy", subtitle: "Last updated November 9, 2026") {
+                ForEach(sections, id: \.0) { heading, text in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(heading)
+                            .font(WordwellType.cardHeadline)
+                            .foregroundStyle(WordwellColor.ink)
+                            .accessibilityAddTraits(.isHeader)
+                        WordwellBodyText(text)
+                    }
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
     }
 }

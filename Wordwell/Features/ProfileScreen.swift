@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 import WordwellDesign
 import WordwellDomain
@@ -9,10 +10,13 @@ struct ProfileScreen: View {
     let onSettings: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.aiDeviceStatus) private var aiStatus
 
     @State private var savedWords: Int?
     @State private var snapshot: ProgressSnapshot?
     @State private var loadFailed = false
+    @State private var showManageSubscriptions = false
+    private let premium = PremiumAccess.shared
 
     var body: some View {
         FeaturePage(title: "Profile", subtitle: "Your personal learning space") {
@@ -25,9 +29,22 @@ struct ProfileScreen: View {
                     VStack(spacing: 8) { stats }
                 } else {
                     HStack(spacing: 8) { stats }
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
+            Button {
+                if premium.isPremium { showManageSubscriptions = true } else { premium.showPaywall() }
+            } label: {
+                WordwellListRow(title: premium.isPremium ? "Premium active" : "Verbalex Premium",
+                                detail: premium.isPremium ? "Manage your subscription"
+                                                          : aiStatus.showsAI ? "Full grammar, unlimited practice and AI"
+                                                                             : "Full grammar and unlimited practice") {
+                    Image(systemName: premium.isPremium ? "checkmark.seal" : "star")
+                }
+            }
+            .buttonStyle(.plain)
+            .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
             Button(action: onProgress) {
                 WordwellListRow(title: "Progress", detail: "Activity, statistics, and goals") {
                     Image(systemName: "chart.bar")
@@ -35,7 +52,7 @@ struct ProfileScreen: View {
             }
             .buttonStyle(.plain)
             Button(action: onSettings) {
-                WordwellListRow(title: "Settings", detail: "Learning, appearance, and AI") {
+                WordwellListRow(title: "Settings", detail: aiStatus.showsAI ? "Learning, appearance, and AI" : "Learning and appearance") {
                     Image(systemName: "gearshape")
                 }
             }

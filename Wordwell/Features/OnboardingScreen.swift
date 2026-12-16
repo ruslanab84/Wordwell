@@ -1,4 +1,5 @@
 import SwiftUI
+import WordwellAIFoundationModels
 import WordwellDesign
 import WordwellDomain
 
@@ -18,13 +19,10 @@ struct OnboardingScreen: View {
     @State private var saved = false
     @State private var errorMessage: String?
 
-    private let languages = ["en": "English", "ru": "Russian", "az": "Azerbaijani",
-                             "es": "Spanish", "fr": "French", "de": "German"]
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: WordwellLayout.sectionGap) {
-                Text("Wordwell")
+                Text("Verbalex")
                     .font(WordwellType.screenTitle)
                     .foregroundStyle(WordwellColor.ink)
                 Text("Step \(step + 1) of 3")
@@ -88,9 +86,11 @@ struct OnboardingScreen: View {
     private var preferencesStep: some View {
         VStack(alignment: .leading, spacing: 18) {
             heading("Make learning yours")
-            Picker("Explanation language", selection: $explanationLanguage) {
-                ForEach(languages.keys.sorted(), id: \.self) { code in
-                    Text(languages[code] ?? code).tag(code)
+            if AIDeviceStatus.current.showsAI {
+                Picker("Explanation language", selection: $explanationLanguage) {
+                    ForEach(onDeviceSupportedLanguages(SupportedLanguages.all), id: \.code) { language in
+                        Text(language.name).tag(language.code)
+                    }
                 }
             }
             Picker("Pronunciation", selection: $variant) {

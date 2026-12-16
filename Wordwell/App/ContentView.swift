@@ -7,12 +7,13 @@ import WordwellDomain
 struct ContentView: View {
     @State private var router: AppRouter
     @AppStorage("wordwell.appearance") private var appearance: AppAppearance = .system
-    @AppStorage("wordwell.lastFeaturedWordID") private var lastFeaturedWordID = ""
     @State private var featuredWord: WordEntry?
     @State private var isLoadingFeaturedWord = true
     @State private var featuredTopicID: String?
     @State private var featuredReason: String?
     @AppStorage("wordwell.wordForYouPick") private var wordForYouPick = ""
+    @State private var premium = PremiumAccess.shared
+    @State private var aiStatus = AIDeviceStatus.current
     private let dictionaryRepository: any DictionaryRepository
     private let libraryRepository: any WordLibraryRepository
     private let progressRepository: any ProgressRepository
@@ -23,10 +24,14 @@ struct ContentView: View {
     private let conversation: (any ConversationService)?
     private let mistakeExplainer: (any MistakeExplainerService)?
     private let semanticSearch: (any SemanticSearchService)?
+    private let storyGenerator: any StoryGeneratorService
+    private let storyRepository: any StoryRepository
     private let speechRecognizer: OnDeviceSpeechRecognizer
     private let pronunciationPlayer: PronunciationPlayer
     private let dailyWordNotifications: DailyWordNotifications
+    private let wordOfTheDay: WordOfTheDay
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     init(container: AppContainer) {
         _router = State(initialValue: container.router)
@@ -40,39 +45,45 @@ struct ContentView: View {
         conversation = container.conversation
         mistakeExplainer = container.mistakeExplainer
         semanticSearch = container.semanticSearch
+        storyGenerator = container.storyGenerator
+        storyRepository = container.storyRepository
         speechRecognizer = container.speechRecognizer
         pronunciationPlayer = container.pronunciationPlayer
         dailyWordNotifications = DailyWordNotifications(dictionary: container.dictionaryRepository,
                                                         library: container.libraryRepository)
+        wordOfTheDay = WordOfTheDay(dictionary: container.dictionaryRepository, library: container.libraryRepository)
     }
 
     var body: some View {
         TabView(selection: $router.selection) {
             Tab("Home", systemImage: "house", value: .home) {
-                NavigationStack(path: $router.homePath) {
+                TabColumns(path: $router.homePath, isSplit: router.isSplit, placeholder: "house",
+                           destination: routeDestination) {
                     HomeScreen(library: libraryRepository, progress: progressRepository, featuredWord: featuredWord,
                                isLoadingFeaturedWord: isLoadingFeaturedWord, featuredReason: featuredReason,
-                               onOpenWord: { router.openWord(id: $0) },
-                               onSearch: { router.homePath.append(.search) },
-                               onPractice: { router.selection = .practice })
-                        .navigationDestination(for: AppRoute.self, destination: routeDestination)
+                               onOpenWord: { router.openWord(id: $0, fromRoot: true) },
+                               onSearch: { router.push(.search, onto: \.homePath) },
+                               onPractice: { router.selection = .practice },
+                               reading: readingStudioModel(),
+                               onReadingStudio: { router.openReadingStudio() })
                 }
             }
             Tab("Grammar", systemImage: "text.book.closed", value: .grammar) {
-                NavigationStack(path: $router.grammarPath) {
+                TabColumns(path: $router.grammarPath, isSplit: router.isSplit, placeholder: "text.book.closed",
+                           destination: routeDestination) {
                     GrammarScreen(settings: settingsRepository)
-                        .navigationDestination(for: AppRoute.self, destination: routeDestination)
                 }
             }
             Tab("Library", systemImage: "books.vertical", value: .library) {
-                NavigationStack(path: $router.libraryPath) {
+                TabColumns(path: $router.libraryPath, isSplit: router.isSplit, placeholder: "books.vertical",
+                           destination: routeDestination) {
                     LibraryScreen(dictionary: dictionaryRepository, library: libraryRepository,
-                                  illustrations: illustrationRepository) { router.openWord(id: $0) }
-                        .navigationDestination(for: AppRoute.self, destination: routeDestination)
+                                  illustrations: illustrationRepository) { router.openWord(id: $0, fromRoot: true) }
                 }
             }
             Tab("Practice", systemImage: "pencil.line", value: .practice) {
-                NavigationStack(path: $router.practicePath) {
+                TabColumns(path: $router.practicePath, isSplit: router.isSplit, placeholder: "pencil.line",
+                           destination: routeDestination) {
                     PracticeScreen(progress: progressRepository,
                                    onStartReview: { router.startVocabularyReview() },
                                    onStartSpeaking: { router.startSpeaking() },
@@ -82,35 +93,57 @@ struct ContentView: View {
                                    onStartConversation: { router.startConversation() },
                                    onStartImproveSentence: { router.startImproveSentence() },
                                    onStartQuizMe: { router.startQuizMe() },
-                                   onStartGrammar: { router.openGrammarLesson(id: GrammarProgressStore().nextLessonID()) })
-                        .navigationDestination(for: AppRoute.self, destination: routeDestination)
+                                   onStartReadingStudio: { router.openReadingStudio() },
+                                   onStartGrammar: {
+                                       router.openGrammarLesson(id: GrammarProgressStore().nextLessonID(freeOnly: !premium.isPremium))
+                                   })
                 }
             }
             Tab("Profile", systemImage: "person.crop.circle", value: .profile) {
-                NavigationStack(path: $router.profilePath) {
+                TabColumns(path: $router.profilePath, isSplit: router.isSplit, placeholder: "person.crop.circle",
+                           destination: routeDestination) {
                     ProfileScreen(library: libraryRepository, progress: progressRepository,
-                                  onProgress: { router.profilePath.append(.progress) },
-                                  onSettings: { router.profilePath.append(.settings) })
-                        .navigationDestination(for: AppRoute.self, destination: routeDestination)
+                                  onProgress: { router.push(.progress, onto: \.profilePath) },
+                                  onSettings: { router.push(.settings, onto: \.profilePath) })
                 }
             }
         }
+        .onChange(of: horizontalSizeClass, initial: true) { router.isSplit = horizontalSizeClass == .regular }
         .environment(\.mistakeExplainer, mistakeExplainer)
+        .sheet(isPresented: $premium.paywallPresented) { PaywallScreen() }
+        .environment(\.aiDeviceStatus, aiStatus)
         .tint(WordwellColor.ink)
         .tabBarMinimizeBehavior(.never)
         .preferredColorScheme(appearance.colorScheme)
+        .task(id: aiStatus) {
+            // The model finishes downloading without any scene change.
+            while aiStatus == .preparing, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                aiStatus = .current
+            }
+        }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
+            aiStatus = .current
             await refreshFeaturedWord()
             if let profile = try? await settingsRepository.profile() {
                 try? await dailyWordNotifications.refresh(for: profile)
             }
         }
+        .onChange(of: premium.isPremium) { Task { await refreshFeaturedWord() } }
+        .onOpenURL { url in
+            // Widget taps open verbalex://word?id=<wordID>.
+            guard url.host() == "word",
+                  let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                      .queryItems?.first(where: { $0.name == "id" })?.value else { return }
+            router.selection = .home
+            router.openWord(id: id)
+        }
         .task(id: router.selection) {
             // Topic is picked in Settings; re-pick the Home word when coming back with a new one.
             guard router.selection == .home, !isLoadingFeaturedWord,
                   let profile = try? await settingsRepository.profile(),
-                  profile.wordTopicID != featuredTopicID else { return }
+                  premium.isPremium, profile.wordTopicID != featuredTopicID else { return }
             await refreshFeaturedWord()
         }
     }
@@ -118,23 +151,25 @@ struct ContentView: View {
     private func refreshFeaturedWord() async {
         isLoadingFeaturedWord = true
         let profile = try? await settingsRepository.profile()
-        let topicID = profile?.wordTopicID
+        // Word for You and the topic filter are Premium; free users get a random featured word.
+        let topicID = premium.isPremium ? profile?.wordTopicID : nil
+        // Always top up the shared schedule so the widget has words even for Premium users.
+        let daily = await wordOfTheDay.today(variant: profile?.preferredEnglishVariant ?? .us, topicID: topicID)
         var word: WordEntry?
         var reason: String?
-        if let personal = await wordForYou(profile: profile) {
+        if premium.isPremium, let personal = await wordForYou(profile: profile) {
             (word, reason) = personal
+        } else if let daily, let entry = try? await dictionaryRepository.entry(id: daily.wordID) {
+            word = entry
         } else {
             let topicIDs = VocabularyTopic.all.first { $0.id == topicID }.map { Set($0.wordIDs) }
-            word = try? await dictionaryRepository.featuredEntry(excluding: lastFeaturedWordID, among: topicIDs)
+            word = try? await dictionaryRepository.featuredEntry(excluding: nil, among: topicIDs)
         }
         guard !Task.isCancelled else { return }
         featuredWord = word
         featuredReason = reason
         featuredTopicID = topicID
         isLoadingFeaturedWord = false
-        if let word {
-            lastFeaturedWordID = word.id
-        }
     }
 
     /// Deterministic pick from weak words, history and level (spec §13); nil falls back to a random word.
@@ -164,6 +199,12 @@ struct ContentView: View {
         return nil
     }
 
+    /// Each screen keeps the first model it gets in `@State`; later ones are discarded.
+    private func readingStudioModel() -> ReadingStudioModel {
+        ReadingStudioModel(generator: storyGenerator, stories: storyRepository, library: libraryRepository,
+                           progress: progressRepository, dictionary: dictionaryRepository, settings: settingsRepository)
+    }
+
     @ViewBuilder
     private func routeDestination(_ route: AppRoute) -> some View {
         switch route {
@@ -181,6 +222,16 @@ struct ContentView: View {
                                   player: pronunciationPlayer, ai: aiService)
         case .grammarLesson(let id):
             GrammarLessonRoute(id: id, settings: settingsRepository)
+        case .grammarReview:
+            GrammarReviewScreen(settings: settingsRepository)
+        case .grammarMistakes:
+            GrammarMistakesScreen(settings: settingsRepository)
+        case .grammarCategory(let category, let level):
+            GrammarCategoryScreen(category: category, level: level, settings: settingsRepository)
+        case .collocations:
+            CollocationsScreen()
+        case .collocationGroup(let group):
+            CollocationGroupScreen(group: group, items: CollocationCatalog.all.filter { $0.group == group })
         case .vocabularyReview:
             VocabularyReviewScreen(dictionary: dictionaryRepository, library: libraryRepository,
                                    progress: progressRepository, illustrations: illustrationRepository)
@@ -190,11 +241,18 @@ struct ContentView: View {
         case .listening:
             ChoicePracticeScreen(mode: .listening, dictionary: dictionaryRepository,
                                  library: libraryRepository, progress: progressRepository,
-                                 settings: settingsRepository, player: pronunciationPlayer)
+                                 settings: settingsRepository, illustrations: illustrationRepository,
+                                 player: pronunciationPlayer)
         case .quiz:
             ChoicePracticeScreen(mode: .quiz, dictionary: dictionaryRepository,
                                  library: libraryRepository, progress: progressRepository,
-                                 settings: settingsRepository, player: pronunciationPlayer)
+                                 settings: settingsRepository, illustrations: illustrationRepository,
+                                 player: pronunciationPlayer)
+        case .pictureQuiz:
+            ChoicePracticeScreen(mode: .picture, dictionary: dictionaryRepository,
+                                 library: libraryRepository, progress: progressRepository,
+                                 settings: settingsRepository, illustrations: illustrationRepository,
+                                 player: pronunciationPlayer)
         case .skillsCheck:
             SkillsCheckScreen(progress: progressRepository, settings: settingsRepository,
                               exam: examPractice, recorder: speechRecognizer,
@@ -207,11 +265,89 @@ struct ContentView: View {
         case .quizMe:
             QuizMeScreen(ai: aiService, dictionary: dictionaryRepository, progress: progressRepository,
                          settings: settingsRepository)
+        case .readingStudio:
+            ReadingStudioScreen(model: readingStudioModel(), stories: storyRepository) { router.open($0) }
+        case .storySetup(let useDueWords):
+            StorySetupScreen(useDueWords: useDueWords, model: readingStudioModel(), settings: settingsRepository) {
+                router.showStory(id: $0)
+            }
+        case .story(let id):
+            StoryReaderScreen(id: id, stories: storyRepository, dictionary: dictionaryRepository,
+                              library: libraryRepository, settings: settingsRepository,
+                              progress: progressRepository, player: pronunciationPlayer) {
+                router.open(.storyQuiz(id: id))
+            }
+        case .storyQuiz(let id):
+            StoryQuizScreen(model: StoryQuizModel(
+                id: id, stories: storyRepository, progress: progressRepository, library: libraryRepository,
+                dictionary: dictionaryRepository, commonWords: CommonWordsCatalog.load()))
         case .progress:
             ProgressScreen(progress: progressRepository)
         case .settings:
             SettingsScreen(settings: settingsRepository, progress: progressRepository,
-                           ai: aiService, notifications: dailyWordNotifications, appearance: $appearance)
+                           notifications: dailyWordNotifications, appearance: $appearance)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Set on a split view's root column, where route links open in the detail column instead of pushing.
+    @Entry var openRoute: ((AppRoute) -> Void)?
+}
+
+/// A link to an app route. In a split view's root column it swaps the detail column directly; a plain
+/// NavigationLink there would first push inside the root column and flash a blank screen.
+struct RouteLink<Label: View>: View {
+    let route: AppRoute
+    @ViewBuilder let label: Label
+    @Environment(\.openRoute) private var openRoute
+
+    var body: some View {
+        if let openRoute {
+            Button { openRoute(route) } label: { label.contentShape(.rect) }
+        } else {
+            NavigationLink(value: route) { label }
+        }
+    }
+}
+
+/// One tab's navigation: a single stack when compact (folded iPhone Duo, other iPhones); the root list
+/// beside a detail stack when regular (unfolded iPhone Duo, iPad). Both columns take exactly half the
+/// width, so on the Duo the column edge sits on the fold instead of text. A hand-made split rather than
+/// NavigationSplitView: that one overlays its sidebar once the screen is too narrow for both columns.
+private struct TabColumns<Root: View, Detail: View>: View {
+    @Binding var path: [AppRoute]
+    let isSplit: Bool
+    let placeholder: String
+    let destination: (AppRoute) -> Detail
+    @ViewBuilder let root: Root
+
+    var body: some View {
+        if isSplit {
+            HStack(spacing: 0) {
+                // Route links in the root column open in the detail column; list drill-downs stay left.
+                NavigationStack {
+                    root.navigationDestination(for: AppRoute.self, destination: destination)
+                }
+                .environment(\.openRoute) { path = [$0] }
+                .frame(maxWidth: .infinity)
+                NavigationStack(path: $path) {
+                    Image(systemName: placeholder)
+                        .font(.system(size: 44, weight: .light))
+                        .foregroundStyle(WordwellColor.mutedIcon)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(WordwellColor.paper)
+                        .navigationDestination(for: AppRoute.self, destination: destination)
+                }
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(WordwellColor.border).frame(width: 1).ignoresSafeArea()
+                }
+            }
+        } else {
+            NavigationStack(path: $path) {
+                root.navigationDestination(for: AppRoute.self, destination: destination)
+            }
         }
     }
 }

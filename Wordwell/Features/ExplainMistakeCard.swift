@@ -26,16 +26,18 @@ struct ExplainMistakeCard: View {
     private var isLoading: Bool { if case .loading = phase { true } else { false } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            WordwellPrivacyCue()
-            if case .idle = phase {
-                Button("Explain mistake", action: explain)
-                    .buttonStyle(WordwellButtonStyle(.secondary))
-            } else {
-                WordwellCard { content }
+        AIGate {
+            VStack(alignment: .leading, spacing: 10) {
+                WordwellPrivacyCue()
+                if case .idle = phase {
+                    Button("Explain mistake", action: explain)
+                        .buttonStyle(WordwellButtonStyle(.secondary))
+                } else {
+                    WordwellCard { content }
+                }
             }
+            .onDisappear { task?.cancel() }
         }
-        .onDisappear { task?.cancel() }
     }
 
     @ViewBuilder
@@ -71,6 +73,10 @@ struct ExplainMistakeCard: View {
         task = Task {
             guard let explainer, let profile = try? await settings.profile(), profile.aiEnabled else {
                 if activeRequest == id { phase = .unavailable }
+                return
+            }
+            guard PremiumAccess.shared.unlock() else {
+                if activeRequest == id { phase = .idle }
                 return
             }
             let learner = LearnerProfile(

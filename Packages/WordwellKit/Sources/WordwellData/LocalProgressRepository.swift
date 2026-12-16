@@ -53,6 +53,19 @@ private final class ListeningRecord {
 }
 
 @Model
+private final class ReadingRecord {
+    @Attribute(.unique) var id: UUID
+    var completedAt: Date
+    var durationSeconds: Int
+
+    init(_ event: ReadingEvent) {
+        id = event.id
+        completedAt = event.completedAt
+        durationSeconds = event.durationSeconds
+    }
+}
+
+@Model
 private final class QuizAnswerRecord {
     @Attribute(.unique) var id: UUID
     var wordID: String
@@ -120,7 +133,7 @@ public actor LocalProgressRepository: ProgressRepository {
     private let context: ModelContext
 
     public init(inMemory: Bool = false) throws {
-        let schema = Schema([ReviewRecord.self, SpeakingRecord.self, ListeningRecord.self,
+        let schema = Schema([ReviewRecord.self, SpeakingRecord.self, ListeningRecord.self, ReadingRecord.self,
                              QuizAnswerRecord.self, DailyGoalRecord.self, SkillsCheckRecord.self])
         let configuration = ModelConfiguration("Practice", schema: schema, isStoredInMemoryOnly: inMemory)
         let container = try ModelContainer(for: schema, configurations: configuration)
@@ -142,7 +155,17 @@ public actor LocalProgressRepository: ProgressRepository {
         try context.save()
     }
 
+    public func recordReading(_ event: ReadingEvent) throws {
+        // Own context, as in `recordQuizAnswer`.
+        let context = ModelContext(context.container)
+        context.insert(ReadingRecord(event))
+        try context.save()
+    }
+
     public func recordQuizAnswer(_ event: QuizAnswerEvent) throws {
+        // Own context: after a failed save the insert stays pending, even past rollback(),
+        // and the shared context would write it together with the retried answer.
+        let context = ModelContext(context.container)
         context.insert(QuizAnswerRecord(event))
         try context.save()
     }
@@ -219,6 +242,7 @@ public actor LocalProgressRepository: ProgressRepository {
         let reviews = try allReviews()
         let speaking = try allSpeaking()
         let listening = try allListening()
+        let reading = try allReading()
         let quiz = try allQuizAnswers()
         let skillsChecks = try allSkillsChecks()
         let calendar = Calendar.current
@@ -228,6 +252,7 @@ public actor LocalProgressRepository: ProgressRepository {
         let practicedDays = Set(reviews.map { calendar.startOfDay(for: $0.reviewedAt) }
             + speaking.map { calendar.startOfDay(for: $0.completedAt) }
             + listening.map { calendar.startOfDay(for: $0.completedAt) }
+            + reading.map { calendar.startOfDay(for: $0.completedAt) }
             + quiz.map { calendar.startOfDay(for: $0.answeredAt) }
             + skillsChecks.map { calendar.startOfDay(for: $0.completedAt) })
         var day = practicedDays.contains(today)
@@ -241,6 +266,8 @@ public actor LocalProgressRepository: ProgressRepository {
         let seconds = todayReviews.reduce(0) { $0 + $1.durationSeconds }
             + todaySpeaking.reduce(0) { $0 + $1.durationSeconds }
             + listening.filter { calendar.isDate($0.completedAt, inSameDayAs: today) }
+                .reduce(0) { $0 + $1.durationSeconds }
+            + reading.filter { calendar.isDate($0.completedAt, inSameDayAs: today) }
                 .reduce(0) { $0 + $1.durationSeconds }
             + quiz.filter { calendar.isDate($0.answeredAt, inSameDayAs: today) }
                 .reduce(0) { $0 + $1.durationSeconds }
@@ -266,6 +293,7 @@ public actor LocalProgressRepository: ProgressRepository {
         for event in reviews { secondsByDay[calendar.startOfDay(for: event.reviewedAt), default: 0] += event.durationSeconds }
         for event in speaking { secondsByDay[calendar.startOfDay(for: event.completedAt), default: 0] += event.durationSeconds }
         for event in listening { secondsByDay[calendar.startOfDay(for: event.completedAt), default: 0] += event.durationSeconds }
+        for event in try allReading() { secondsByDay[calendar.startOfDay(for: event.completedAt), default: 0] += event.durationSeconds }
         for event in quiz { secondsByDay[calendar.startOfDay(for: event.answeredAt), default: 0] += event.durationSeconds }
         for event in skillsChecks { secondsByDay[calendar.startOfDay(for: event.completedAt), default: 0] += event.durationSeconds }
         return (0..<7).reversed().compactMap { offset in
@@ -302,6 +330,11 @@ public actor LocalProgressRepository: ProgressRepository {
             guard let w = week(event.completedAt) else { continue }
             addSeconds(event.durationSeconds, week: w)
             if w == 0 { activeDays.insert(calendar.startOfDay(for: event.completedAt)); report.listeningSessions += 1 }
+        }
+        for event in try allReading() {
+            guard let w = week(event.completedAt) else { continue }
+            addSeconds(event.durationSeconds, week: w)
+            if w == 0 { activeDays.insert(calendar.startOfDay(for: event.completedAt)) }
         }
         for event in try allQuizAnswers() {
             guard let w = week(event.answeredAt) else { continue }
@@ -355,6 +388,10 @@ public actor LocalProgressRepository: ProgressRepository {
         try context.fetch(FetchDescriptor<ListeningRecord>())
     }
 
+    private func allReading() throws -> [ReadingRecord] {
+        try context.fetch(FetchDescriptor<ReadingRecord>())
+    }
+
     private func allQuizAnswers() throws -> [QuizAnswerRecord] {
         try context.fetch(FetchDescriptor<QuizAnswerRecord>())
     }
@@ -369,6 +406,7 @@ public struct UnavailableProgressRepository: ProgressRepository {
     public func recordReview(_ event: ReviewEvent) throws { throw ProgressRepositoryError.unavailable }
     public func recordSpeaking(_ event: SpeakingEvent) throws { throw ProgressRepositoryError.unavailable }
     public func recordListening(_ event: ListeningEvent) throws { throw ProgressRepositoryError.unavailable }
+    public func recordReading(_ event: ReadingEvent) throws { throw ProgressRepositoryError.unavailable }
     public func recordQuizAnswer(_ event: QuizAnswerEvent) throws { throw ProgressRepositoryError.unavailable }
     public func weakQuizWordIDs(limit: Int) throws -> [String] { throw ProgressRepositoryError.unavailable }
     public func recordSkillsCheck(_ result: SkillsCheckResult) throws { throw ProgressRepositoryError.unavailable }

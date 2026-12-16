@@ -8,6 +8,21 @@ public enum LearningStatus: String, Codable, Sendable {
     case learning, needsReview, mastered
 }
 
+/// Languages the learner can pick for AI explanations (BCP-47 code, English name).
+public enum SupportedLanguages {
+    public static let all: [(code: String, name: String)] = [
+        ("az", "Azerbaijani"), ("zh-Hans", "Chinese (Simplified)"), ("zh-Hant", "Chinese (Traditional)"),
+        ("da", "Danish"), ("nl", "Dutch"), ("en", "English"), ("fr", "French"), ("de", "German"),
+        ("it", "Italian"), ("ja", "Japanese"), ("ko", "Korean"), ("nb", "Norwegian"),
+        ("pt", "Portuguese"), ("ru", "Russian"), ("es", "Spanish"), ("sv", "Swedish"),
+        ("tr", "Turkish"), ("vi", "Vietnamese"),
+    ]
+
+    public static func name(for code: String) -> String {
+        all.first { $0.code == code }?.name ?? code
+    }
+}
+
 public struct LearningProfile: Codable, Equatable, Sendable {
     public var cefrLevel: CEFRLevel
     public var explanationLanguage: String
@@ -120,6 +135,19 @@ public struct SpeakingEvent: Identifiable, Codable, Equatable, Sendable {
 }
 
 public struct ListeningEvent: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public let completedAt: Date
+    public let durationSeconds: Int
+
+    public init(id: UUID = UUID(), completedAt: Date = .now, durationSeconds: Int) {
+        self.id = id
+        self.completedAt = completedAt
+        self.durationSeconds = durationSeconds
+    }
+}
+
+/// Time spent reading a story.
+public struct ReadingEvent: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public let completedAt: Date
     public let durationSeconds: Int
