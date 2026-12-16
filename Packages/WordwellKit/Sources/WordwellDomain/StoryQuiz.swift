@@ -107,24 +107,43 @@ public enum StoryQuiz {
             withTemplate: NSRegularExpression.escapedTemplate(for: gap))
     }
 
-    /// Whole-word, case-insensitive match of any of `forms`. `inflected` also accepts s, es, ed, ing after the first
-    /// word of a form (and ing in place of a final e: make, making); the rest of a multiword form stays as written.
+    /// Whole-word, case-insensitive match of any of `forms`. `inflected` also accepts regular endings on the first
+    /// and the last word of a form ("gives up", "ice creams"); words between them stay as written.
     private static func wholeWord(_ forms: String..., inflected: Bool = false) -> NSRegularExpression? {
         // Longest first so a shorter form never masks part of a longer one.
-        let alternatives = Set(forms.filter { !$0.isEmpty }).sorted { $0.count > $1.count }.map { form -> String in
+        let alternatives = Set(forms).sorted { $0.count > $1.count }.compactMap { form -> String? in
             let words = form.split(whereSeparator: \.isWhitespace).map(String.init)
-            var first = NSRegularExpression.escapedPattern(for: words[0])
-            if inflected {
-                first += "(?:ing|es|ed|s)?"
-                if words[0].count > 2, words[0].lowercased().hasSuffix("e") {
-                    first = "(?:\(first)|\(NSRegularExpression.escapedPattern(for: String(words[0].dropLast())))ing)"
-                }
-            }
-            return ([first] + words.dropFirst().map { NSRegularExpression.escapedPattern(for: $0) }).joined(separator: "\\s+")
+            guard !words.isEmpty else { return nil }
+            return words.indices.map { i in
+                inflected && (i == 0 || i == words.count - 1)
+                    ? regularForms(of: words[i]) : NSRegularExpression.escapedPattern(for: words[i])
+            }.joined(separator: "\\s+")
         }
         guard !alternatives.isEmpty else { return nil }
         return try? NSRegularExpression(pattern: "\\b(?:\(alternatives.joined(separator: "|")))\\b",
                                         options: .caseInsensitive)
+    }
+
+    /// Pattern for a word with its regular endings, spelling changes included: run/running, carry/carries, hope/hoped.
+    /// It also accepts some forms that don't exist ("openned"), which no text contains.
+    // ponytail: irregular forms (ran, wives) are matched only when the story itself uses them.
+    private static func regularForms(of word: String) -> String {
+        func escaped(_ text: some StringProtocol) -> String { NSRegularExpression.escapedPattern(for: String(text)) }
+        let whole = escaped(word), lower = word.lowercased()
+        var forms = ["\(whole)(?:ing|es|ed|s)?"]
+        if let last = lower.last, last.isLetter, word.count > 2 {
+            if lower.hasSuffix("ie") { forms.append("\(escaped(word.dropLast(2)))ying") }
+            if last == "e" {
+                // Short "ee" words would reach unrelated ones: see/seed, bee/being.
+                if !lower.hasSuffix("ee") { forms.append("\(escaped(word.dropLast()))ing") }
+                if !lower.hasSuffix("ee") || word.count > 3 { forms.append("\(whole)d") }
+            } else if last == "y" {
+                forms.append("\(escaped(word.dropLast()))(?:ies|ied)")
+            } else if !"aiou".contains(last) {
+                forms.append("\(whole)\(last)(?:ing|ed|es)")
+            }
+        }
+        return "(?:\(forms.joined(separator: "|")))"
     }
 }
 

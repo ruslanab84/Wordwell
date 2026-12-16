@@ -115,6 +115,35 @@ import WordwellDomain
         #expect(m.hint == "_____ things; _____, made, maker")
     }
 
+    @Test(arguments: [
+        ("run", "run", "They run. Running is fun; he runs.", "They _____. _____ is fun; he _____."),
+        ("stop", "stopped", "He stopped, stopping here, and stops.", "He _____, _____ here, and _____."),
+        ("carry", "carried", "She carried it. He carries more.", "She _____ it. He _____ more."),
+        ("hope", "hope", "I hope so. We hoped and were hoping.", "I _____ so. We _____ and were _____."),
+        ("lie", "lie", "They lie there, lying still.", "They _____ there, _____ still."),
+        ("ice cream", "ice cream", "An ice cream shop sells ice creams.", "An _____ shop sells _____."),
+        ("bee", "bee", "The bee was being chased by bees.", "The _____ was being chased by _____."),
+        ("see", "see", "I see a seed.", "I _____ a seed."),
+        ("play", "play", "They play. She plays and played.", "They _____. She _____ and _____."),
+    ])
+    func spellingChangesAreMasked(lemma: String, form: String, sentence: String, prompt: String) throws {
+        let q = try #require(StoryQuiz.question(for: word(lemma, id: "x", sentence: sentence, form: form),
+                                                entry: entry(lemma), pool: pool))
+        #expect(q.prompt == prompt)
+    }
+
+    @Test func distractorsSkipHintWordsWithSpellingChanges() throws {
+        let verbs = ["bake", "run", "carry", "eat", "speak", "walk"].map { StoryWordOption(word: $0, partOfSpeech: .verb) }
+        let q = try #require(StoryQuiz.question(
+            for: word("hop", id: "h", sentence: "He will hop home.", form: "hop"),
+            entry: entry("hop", .verb, definition: "baked, running or carried"), pool: verbs))
+        #expect(q.options.filter { $0 != "hop" } == ["eat", "speak", "walk"])
+    }
+
+    @Test func blankFormGivesNoQuestion() {
+        #expect(StoryQuiz.question(for: word("a", id: "a", form: " "), entry: entry("a"), pool: pool) == nil)
+    }
+
     @Test func wordsSkipRemovedUnlinkedAndDuplicates() {
         let story = Story.fixture(words: [
             word("a", id: "a"), word("removed", id: "removed"), word("unlinked", id: nil),
