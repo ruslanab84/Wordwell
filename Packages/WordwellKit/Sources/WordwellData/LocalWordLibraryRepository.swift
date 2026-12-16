@@ -32,13 +32,17 @@ private final class CollectionRecord {
 }
 
 public actor LocalWordLibraryRepository: WordLibraryRepository {
-    private let context: ModelContext
+    private var context: ModelContext
+
+    private static let schema = Schema([LibraryRecord.self, CollectionRecord.self])
 
     public init(inMemory: Bool = false) throws {
-        let schema = Schema([LibraryRecord.self, CollectionRecord.self])
-        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
-        let container = try ModelContainer(for: schema, configurations: configuration)
-        context = ModelContext(container)
+        try self.init(configuration: ModelConfiguration(schema: Self.schema, isStoredInMemoryOnly: inMemory))
+    }
+
+    /// Lets tests open a store at their own URL.
+    init(configuration: ModelConfiguration) throws {
+        context = ModelContext(try ModelContainer(for: Self.schema, configurations: configuration))
     }
 
     public func save(wordID: String) throws {
@@ -47,7 +51,7 @@ public actor LocalWordLibraryRepository: WordLibraryRepository {
         if record.stateData == nil {
             record.stateData = try JSONEncoder().encode(UserWordState(wordID: wordID))
             record.savedAt = .now
-            try context.save()
+            try saveOrReset(&context)
         }
     }
 
@@ -56,7 +60,7 @@ public actor LocalWordLibraryRepository: WordLibraryRepository {
         record.stateData = nil
         record.savedAt = nil
         if record.viewedAt == nil { context.delete(record) }
-        try context.save()
+        try saveOrReset(&context)
     }
 
     public func state(for wordID: String) throws -> UserWordState? {
@@ -77,14 +81,14 @@ public actor LocalWordLibraryRepository: WordLibraryRepository {
         if record.modelContext == nil { context.insert(record) }
         record.stateData = try JSONEncoder().encode(state)
         if record.savedAt == nil { record.savedAt = .now }
-        try context.save()
+        try saveOrReset(&context)
     }
 
     public func recordViewed(wordID: String) throws {
         let record = try record(for: wordID) ?? LibraryRecord(wordID: wordID)
         if record.modelContext == nil { context.insert(record) }
         record.viewedAt = .now
-        try context.save()
+        try saveOrReset(&context)
     }
 
     public func recentlyViewedWordIDs(limit: Int) throws -> [String] {
@@ -111,7 +115,7 @@ public actor LocalWordLibraryRepository: WordLibraryRepository {
         }
         let collection = WordCollection(id: UUID().uuidString, name: trimmed)
         context.insert(CollectionRecord(id: collection.id, name: collection.name))
-        try context.save()
+        try saveOrReset(&context)
         return collection
     }
 

@@ -130,44 +130,43 @@ private final class SkillsCheckRecord {
 }
 
 public actor LocalProgressRepository: ProgressRepository {
-    private let context: ModelContext
+    private var context: ModelContext
+
+    private static let schema = Schema([ReviewRecord.self, SpeakingRecord.self, ListeningRecord.self, ReadingRecord.self,
+                             QuizAnswerRecord.self, DailyGoalRecord.self, SkillsCheckRecord.self])
 
     public init(inMemory: Bool = false) throws {
-        let schema = Schema([ReviewRecord.self, SpeakingRecord.self, ListeningRecord.self, ReadingRecord.self,
-                             QuizAnswerRecord.self, DailyGoalRecord.self, SkillsCheckRecord.self])
-        let configuration = ModelConfiguration("Practice", schema: schema, isStoredInMemoryOnly: inMemory)
-        let container = try ModelContainer(for: schema, configurations: configuration)
-        context = ModelContext(container)
+        try self.init(configuration: ModelConfiguration("Practice", schema: Self.schema, isStoredInMemoryOnly: inMemory))
+    }
+
+    /// Lets tests open a store at their own URL.
+    init(configuration: ModelConfiguration) throws {
+        context = ModelContext(try ModelContainer(for: Self.schema, configurations: configuration))
     }
 
     public func recordReview(_ event: ReviewEvent) throws {
         context.insert(ReviewRecord(event))
-        try context.save()
+        try saveOrReset(&context)
     }
 
     public func recordSpeaking(_ event: SpeakingEvent) throws {
         context.insert(SpeakingRecord(event))
-        try context.save()
+        try saveOrReset(&context)
     }
 
     public func recordListening(_ event: ListeningEvent) throws {
         context.insert(ListeningRecord(event))
-        try context.save()
+        try saveOrReset(&context)
     }
 
     public func recordReading(_ event: ReadingEvent) throws {
-        // Own context, as in `recordQuizAnswer`.
-        let context = ModelContext(context.container)
         context.insert(ReadingRecord(event))
-        try context.save()
+        try saveOrReset(&context)
     }
 
     public func recordQuizAnswer(_ event: QuizAnswerEvent) throws {
-        // Own context: after a failed save the insert stays pending, even past rollback(),
-        // and the shared context would write it together with the retried answer.
-        let context = ModelContext(context.container)
         context.insert(QuizAnswerRecord(event))
-        try context.save()
+        try saveOrReset(&context)
     }
 
     public func weakQuizWordIDs(limit: Int) throws -> [String] {
@@ -189,7 +188,7 @@ public actor LocalProgressRepository: ProgressRepository {
         } else {
             context.insert(SkillsCheckRecord(result))
         }
-        try context.save()
+        try saveOrReset(&context)
     }
 
     public func latestSkillsCheck() throws -> SkillsCheckResult? {
@@ -372,7 +371,7 @@ public actor LocalProgressRepository: ProgressRepository {
         } else {
             context.insert(DailyGoalRecord(minutes: minutes))
         }
-        try context.save()
+        try saveOrReset(&context)
     }
 
     private func allReviews() throws -> [ReviewRecord] {
