@@ -55,7 +55,7 @@ The existing Fraunces/Work Sans files and basic tokens are isolated in `Wordwell
 - **`StoryRepository.update(id:_:)`:** an atomic read-modify-write. The reader, library and quiz all edit the same story (reading position, favorite, `checkedAt`, attempts), so each applies its own change through `update` instead of saving a stale copy.
 - **First answer counts:** the first answer to a word in a story is recorded in the progress history and moves its review schedule; it is claimed by setting `StoryWord.checkedAt`, and released again if recording fails. Later answers are practice only. Comprehension questions never touch the schedule. The quiz calls no AI and spends no quota.
 - **Attempts:** finished quiz runs are stored inside the `Story` (`attempts`, optional, so older stories decode unchanged). Deleting a story deletes its attempts, not the recorded answers. The library stats come from `StoryStats(stories:)`.
-- **Reading time:** the reader counts time only while the story is on screen in the active app and records it through `ProgressRepository.recordReading`, so it counts toward the daily goal, streak and weekly activity and survives deleting the story. `StoryReading.creditedSeconds` ignores visits under 10 seconds and caps one visit at 30 words a minute.
+- **Reading time:** the reader counts time only while the story is on screen in the active app and records it through `ProgressRepository.recordReading`, so it counts toward the daily goal, streak and weekly activity and survives deleting the story. `StoryReading.creditedSeconds` ignores stretches under 10 seconds and caps each uninterrupted stretch at 30 words a minute; leaving the reader or the app ends a stretch.
 
 ## Ordered phases
 
