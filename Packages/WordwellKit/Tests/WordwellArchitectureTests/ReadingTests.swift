@@ -192,6 +192,15 @@ extension Story {
         #expect(story.attempts == nil)
     }
 
+    @Test func readingTimeSkipsGlancesAndIdleScreens() {
+        #expect(StoryReading.creditedSeconds(active: 9, wordCount: 90) == nil)
+        #expect(StoryReading.creditedSeconds(active: 10, wordCount: 90) == 10)
+        #expect(StoryReading.creditedSeconds(active: 95.7, wordCount: 90) == 95)
+        // 30 words a minute is the slowest reading that counts; the rest is a screen left open.
+        #expect(StoryReading.creditedSeconds(active: 3600, wordCount: 90) == 180)
+        #expect(StoryReading.creditedSeconds(active: 60, wordCount: 0) == nil)
+    }
+
     @Test func markSavedFillingNilIDTakesTappedPosition() {
         let base = Story.fixture(paragraphs: ["They light it.", "The light was warm."], words: [
             StoryWord(lemma: "light", paragraphIndex: 0, sentence: "They light it.", surfaceForm: "light", isTarget: true)])

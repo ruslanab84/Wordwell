@@ -146,6 +146,19 @@ public struct ListeningEvent: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+/// Time spent reading a story.
+public struct ReadingEvent: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public let completedAt: Date
+    public let durationSeconds: Int
+
+    public init(id: UUID = UUID(), completedAt: Date = .now, durationSeconds: Int) {
+        self.id = id
+        self.completedAt = completedAt
+        self.durationSeconds = durationSeconds
+    }
+}
+
 public struct QuizAnswerEvent: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public let wordID: String

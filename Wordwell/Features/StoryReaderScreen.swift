@@ -8,6 +8,7 @@ struct StoryReaderScreen: View {
     let id: UUID
     let stories: any StoryRepository
     let settings: any LearningSettingsRepository
+    let progress: any ProgressRepository
     let player: PronunciationPlayer
     let onQuiz: () -> Void
 
@@ -27,6 +28,12 @@ struct StoryReaderScreen: View {
     /// Cleared when the reader disappears, so a late save can't push the quiz over another screen.
     @State private var openingQuiz = false
     @Environment(\.colorScheme) private var inheritedColorScheme
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var onScreen = false
+    /// Start of the running stretch of reading; nil while the reader is covered or the app is not active.
+    @State private var readingSince: Date?
+    /// Finished stretches not recorded yet.
+    @State private var readSeconds: TimeInterval = 0
 
     @AppStorage("reader.fontScale") private var fontScale = 1.0
     @AppStorage("reader.lineSpacing") private var lineSpacingSetting = "regular"
@@ -45,11 +52,13 @@ struct StoryReaderScreen: View {
     @ScaledMetric(relativeTo: .body) private var relaxedSpacing = 12.0
 
     init(id: UUID, stories: any StoryRepository, dictionary: any DictionaryRepository,
-         library: any WordLibraryRepository, settings: any LearningSettingsRepository, player: PronunciationPlayer,
+         library: any WordLibraryRepository, settings: any LearningSettingsRepository,
+         progress: any ProgressRepository, player: PronunciationPlayer,
          onQuiz: @escaping () -> Void) {
         self.id = id
         self.stories = stories
         self.settings = settings
+        self.progress = progress
         self.player = player
         self.onQuiz = onQuiz
         _wordModel = State(initialValue: ReaderWordModel(dictionary: dictionary, library: library))
@@ -114,7 +123,19 @@ struct StoryReaderScreen: View {
         .environment(\.colorScheme, colorScheme ?? inheritedColorScheme)
         .toolbarColorScheme(colorScheme, for: .navigationBar)
         .task { await load() }
+        .onAppear {
+            onScreen = true
+            updateReadingClock()
+        }
+        .onChange(of: loaded) { updateReadingClock() }
+        .onChange(of: scenePhase) { _, phase in
+            updateReadingClock()
+            if phase == .background { recordReading() }
+        }
         .onDisappear {
+            onScreen = false
+            updateReadingClock()
+            recordReading()
             openingQuiz = false
             savePosition()
             stopAudio()
@@ -310,6 +331,23 @@ struct StoryReaderScreen: View {
               tokens.indices.contains(p),
               let token = tokens[p].first(where: { $0.offset == o }) else { return }
         Task { await wordModel.open(token: token, paragraphIndex: p, story: story) }
+    }
+
+    /// Runs while the story is on screen in the active app; word cards and reader settings count as reading.
+    private func updateReadingClock() {
+        if onScreen, story != nil, scenePhase == .active {
+            if readingSince == nil { readingSince = .now }
+        } else if let since = readingSince {
+            readSeconds += max(Date.now.timeIntervalSince(since), 0)
+            readingSince = nil
+        }
+    }
+
+    private func recordReading() {
+        guard let story, let seconds = StoryReading.creditedSeconds(active: readSeconds, wordCount: story.wordCount) else { return }
+        readSeconds = 0
+        let progress = progress
+        Task { try? await progress.recordReading(ReadingEvent(durationSeconds: seconds)) }
     }
 
     private func savePosition() {

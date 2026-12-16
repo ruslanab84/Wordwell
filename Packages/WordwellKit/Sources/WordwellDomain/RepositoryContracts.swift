@@ -48,6 +48,7 @@ public protocol ProgressRepository: Sendable {
     func recordReview(_ event: ReviewEvent) async throws
     func recordSpeaking(_ event: SpeakingEvent) async throws
     func recordListening(_ event: ListeningEvent) async throws
+    func recordReading(_ event: ReadingEvent) async throws
     func recordQuizAnswer(_ event: QuizAnswerEvent) async throws
     /// Word IDs whose latest quiz answer was wrong, most recently missed first.
     func weakQuizWordIDs(limit: Int) async throws -> [String]

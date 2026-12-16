@@ -2,6 +2,13 @@ import Foundation
 
 /// Pure reading rules: tap lookup, save marking, spoken-range mapping. Foundation only.
 public enum StoryReading {
+    /// Reading time that counts toward the daily goal; nil = too short to count.
+    /// Capped at 30 words a minute, so a story left open on the screen doesn't fill the goal.
+    public static func creditedSeconds(active: TimeInterval, wordCount: Int) -> Int? {
+        let seconds = Int(min(active, Double(wordCount) * 2))
+        return seconds >= 10 ? seconds : nil
+    }
+
     /// UTF-16 range of `word.surfaceForm` inside `word.sentence` within `paragraph`:
     /// whole-word match first, then plain substring; nil if either isn't found.
     public static func range(of word: StoryWord, in paragraph: String) -> NSRange? {

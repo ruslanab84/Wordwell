@@ -315,3 +315,13 @@ private struct SeededRNG: RandomNumberGenerator {
     }
     #expect(missing.isEmpty, "\(missing.count) words: \(missing.prefix(10))")
 }
+
+@Test func readingCountsTowardMinutesStreakAndWeek() async throws {
+    let progress = try LocalProgressRepository(inMemory: true)
+    try await progress.recordReading(ReadingEvent(durationSeconds: 130))
+    let summary = try await progress.practiceSummary()
+    #expect(summary.minutesToday == 3 && summary.dayStreak == 1 && summary.wordsReviewedToday == 0)
+    #expect(try await progress.weeklyActivity().last?.minutes == 3)
+    let report = try await progress.weeklyReport()
+    #expect(report.minutes == 3 && report.activeDays == 1 && report.listeningSessions == 0)
+}
