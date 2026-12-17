@@ -115,6 +115,7 @@ public struct WordwellButtonStyle: ButtonStyle {
     public enum Variant {
         case primary
         case secondary
+        case accent
     }
 
     private let variant: Variant
@@ -126,16 +127,32 @@ public struct WordwellButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(WordwellType.button)
-            .foregroundStyle(variant == .primary ? WordwellColor.paper : WordwellColor.ink)
+            .foregroundStyle(labelColor)
             .padding(.horizontal, 18)
             .frame(minHeight: WordwellLayout.minimumTouchTarget)
-            .background(variant == .primary ? WordwellColor.ink : .clear, in: Capsule())
+            .background(fill, in: Capsule())
             .overlay {
                 Capsule()
                     .strokeBorder(variant == .secondary ? WordwellColor.ink : .clear, lineWidth: 1)
             }
             .contentShape(Capsule())
             .opacity(configuration.isPressed ? 0.75 : 1)
+    }
+
+    private var labelColor: Color {
+        switch variant {
+        case .primary: WordwellColor.paper
+        case .secondary: WordwellColor.ink
+        case .accent: WordwellColor.onAccent
+        }
+    }
+
+    private var fill: Color {
+        switch variant {
+        case .primary: WordwellColor.ink
+        case .secondary: .clear
+        case .accent: WordwellColor.accent
+        }
     }
 }
 

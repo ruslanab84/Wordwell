@@ -1,0 +1,37 @@
+{
+  "locale": "en-US",
+  "simulator": "iPhone 17 Pro, iOS 27",
+  "specification": "https://developer.apple.com/help/app-store-connect/reference/app-information/creative-assets-specifications",
+  "assets": [
+    {
+      "file": "header.png",
+      "placement": "Product Page Header",
+      "size": [
+        3840,
+        1646
+      ],
+      "source": "Vocabulary review, revealed compass entry. Original iPhone Simulator capture, cropped to the illustration and headword.",
+      "safeArea": [
+        1097,
+        493,
+        1646,
+        661
+      ]
+    },
+    {
+      "file": "search-results.png",
+      "placement": "Search Results",
+      "size": [
+        3840,
+        2560
+      ],
+      "source": "Dictionary, compass (noun). Original iPhone Simulator capture, cropped to the headword, artwork, and pronunciation controls.",
+      "safeArea": [
+        836,
+        765,
+        2168,
+        1030
+      ]
+    }
+  ]
+}

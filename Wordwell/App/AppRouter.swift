@@ -3,14 +3,13 @@ import Observation
 import WordwellData
 
 enum AppTab: Hashable, CaseIterable {
-    case home, grammar, library, practice, profile
+    case home, grammar, library, practice, search
 }
 
 enum AppRoute: Hashable {
-    case search
+    case profile
     case topic(id: String)
     case dictionaryEntry(wordID: String)
-    case vocabularyReview
     case speaking
     case listening
     case quiz
@@ -20,6 +19,7 @@ enum AppRoute: Hashable {
     case quizMe
     case pictureQuiz
     case grammarLesson(id: String)
+    case grammarPractice(id: String)
     case grammarReview
     case grammarMistakes
     case grammarCategory(GrammarCategory, level: GrammarCEFR?)
@@ -41,7 +41,7 @@ final class AppRouter {
     var grammarPath: [AppRoute] = []
     var libraryPath: [AppRoute] = []
     var practicePath: [AppRoute] = []
-    var profilePath: [AppRoute] = []
+    var searchPath: [AppRoute] = []
     /// True when each tab shows its root list beside a detail column (unfolded iPhone Duo, iPad).
     var isSplit = false
 
@@ -67,7 +67,7 @@ final class AppRouter {
         case .grammar: \.grammarPath
         case .library: \.libraryPath
         case .practice: \.practicePath
-        case .profile: \.profilePath
+        case .search: \.searchPath
         }
     }
 
@@ -83,11 +83,6 @@ final class AppRouter {
     func openGrammarLesson(id: String) {
         selection = .grammar
         push(.grammarLesson(id: id), onto: \.grammarPath)
-    }
-
-    func startVocabularyReview() {
-        selection = .practice
-        push(.vocabularyReview, onto: \.practicePath)
     }
 
     func startSpeaking() {

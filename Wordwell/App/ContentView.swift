@@ -11,6 +11,9 @@ struct ContentView: View {
     @State private var isLoadingFeaturedWord = true
     @State private var featuredTopicID: String?
     @State private var featuredReason: String?
+    @State private var showsVocabularyReview = false
+    @State private var libraryRevision = 0
+    @State private var searchRequest = 0
     @AppStorage("wordwell.wordForYouPick") private var wordForYouPick = ""
     @State private var premium = PremiumAccess.shared
     @State private var aiStatus = AIDeviceStatus.current
@@ -56,15 +59,22 @@ struct ContentView: View {
 
     var body: some View {
         TabView(selection: $router.selection) {
-            Tab("Home", systemImage: "house", value: .home) {
+            Tab("Today", systemImage: "house", value: .home) {
                 TabColumns(path: $router.homePath, isSplit: router.isSplit, placeholder: "house",
                            destination: routeDestination) {
-                    HomeScreen(library: libraryRepository, progress: progressRepository, featuredWord: featuredWord,
+                    HomeScreen(dictionary: dictionaryRepository, library: libraryRepository,
+                               progress: progressRepository, illustrations: illustrationRepository, featuredWord: featuredWord,
                                isLoadingFeaturedWord: isLoadingFeaturedWord, featuredReason: featuredReason,
+                               showsVocabularyReview: showsVocabularyReview, libraryRevision: libraryRevision,
                                onOpenWord: { router.openWord(id: $0, fromRoot: true) },
-                               onSearch: { router.push(.search, onto: \.homePath) },
+                               onSearch: {
+                                   searchRequest += 1
+                                   router.searchPath.removeAll()
+                                   router.selection = .search
+                               },
+                               onReview: { if premium.canUse(.practice) { showsVocabularyReview = true } },
                                onPractice: { router.selection = .practice },
-                               reading: readingStudioModel(),
+                               onGrammar: { router.open(.grammarLesson(id: $0), fromRoot: true) },
                                onReadingStudio: { router.openReadingStudio() })
                 }
             }
@@ -74,7 +84,7 @@ struct ContentView: View {
                     GrammarScreen(settings: settingsRepository)
                 }
             }
-            Tab("Library", systemImage: "books.vertical", value: .library) {
+            Tab("Library", systemImage: "bookmark", value: .library) {
                 TabColumns(path: $router.libraryPath, isSplit: router.isSplit, placeholder: "books.vertical",
                            destination: routeDestination) {
                     LibraryScreen(dictionary: dictionaryRepository, library: libraryRepository,
@@ -85,7 +95,7 @@ struct ContentView: View {
                 TabColumns(path: $router.practicePath, isSplit: router.isSplit, placeholder: "pencil.line",
                            destination: routeDestination) {
                     PracticeScreen(progress: progressRepository,
-                                   onStartReview: { router.startVocabularyReview() },
+                                   onStartReview: { showsVocabularyReview = true },
                                    onStartSpeaking: { router.startSpeaking() },
                                    onStartListening: { router.startListening() },
                                    onStartQuiz: { router.startQuiz() },
@@ -99,20 +109,27 @@ struct ContentView: View {
                                    })
                 }
             }
-            Tab("Profile", systemImage: "person.crop.circle", value: .profile) {
-                TabColumns(path: $router.profilePath, isSplit: router.isSplit, placeholder: "person.crop.circle",
+            Tab("Search", systemImage: "magnifyingglass", value: .search, role: searchTabRole) {
+                TabColumns(path: $router.searchPath, isSplit: router.isSplit, placeholder: "magnifyingglass",
                            destination: routeDestination) {
-                    ProfileScreen(library: libraryRepository, progress: progressRepository,
-                                  onProgress: { router.push(.progress, onto: \.profilePath) },
-                                  onSettings: { router.push(.settings, onto: \.profilePath) })
+                    SearchScreen(repository: dictionaryRepository, semantic: semanticSearch,
+                                 settings: settingsRepository) { router.openWord(id: $0, fromRoot: true) }
+                        .id(searchRequest)
                 }
             }
         }
         .onChange(of: horizontalSizeClass, initial: true) { router.isSplit = horizontalSizeClass == .regular }
         .environment(\.mistakeExplainer, mistakeExplainer)
+        .fullScreenCover(isPresented: $showsVocabularyReview) {
+            NavigationStack {
+                VocabularyReviewScreen(dictionary: dictionaryRepository, library: libraryRepository,
+                                       progress: progressRepository, illustrations: illustrationRepository)
+            }
+            .preferredColorScheme(appearance.colorScheme)
+        }
         .sheet(isPresented: $premium.paywallPresented) { PaywallScreen() }
         .environment(\.aiDeviceStatus, aiStatus)
-        .tint(WordwellColor.ink)
+        .tint(WordwellColor.accent)
         .tabBarMinimizeBehavior(.never)
         .preferredColorScheme(appearance.colorScheme)
         .task(id: aiStatus) {
@@ -139,13 +156,18 @@ struct ContentView: View {
             router.selection = .home
             router.openWord(id: id)
         }
-        .task(id: router.selection) {
+        .task(id: router.selection == .home && router.homePath.last != .settings) {
             // Topic is picked in Settings; re-pick the Home word when coming back with a new one.
-            guard router.selection == .home, !isLoadingFeaturedWord,
+            guard router.selection == .home, router.homePath.last != .settings, !isLoadingFeaturedWord,
                   let profile = try? await settingsRepository.profile(),
                   premium.isPremium, profile.wordTopicID != featuredTopicID else { return }
             await refreshFeaturedWord()
         }
+    }
+
+    private var searchTabRole: TabRole {
+        if #available(iOS 27.0, *) { return .prominent }
+        return .search
     }
 
     private func refreshFeaturedWord() async {
@@ -208,8 +230,11 @@ struct ContentView: View {
     @ViewBuilder
     private func routeDestination(_ route: AppRoute) -> some View {
         switch route {
-        case .search:
-            SearchScreen(repository: dictionaryRepository, semantic: semanticSearch, settings: settingsRepository) { router.openWord(id: $0) }
+        case .profile:
+            ProfileScreen(library: libraryRepository, progress: progressRepository,
+                          onProgress: { router.open(.progress) }, onSettings: { router.open(.settings) })
+                .navigationTitle("Profile")
+                .navigationBarTitleDisplayMode(.inline)
         case .topic(let id):
             if let topic = VocabularyTopic.all.first(where: { $0.id == id }) {
                 TopicWordsScreen(topic: topic, dictionary: dictionaryRepository)
@@ -219,9 +244,11 @@ struct ContentView: View {
         case .dictionaryEntry(let wordID):
             DictionaryEntryScreen(wordID: wordID, repository: dictionaryRepository, library: libraryRepository,
                                   settings: settingsRepository, illustrations: illustrationRepository,
-                                  player: pronunciationPlayer, ai: aiService)
+                                  player: pronunciationPlayer, ai: aiService) { libraryRevision += 1 }
         case .grammarLesson(let id):
             GrammarLessonRoute(id: id, settings: settingsRepository)
+        case .grammarPractice(let id):
+            GrammarPracticeRoute(id: id, settings: settingsRepository)
         case .grammarReview:
             GrammarReviewScreen(settings: settingsRepository)
         case .grammarMistakes:
@@ -232,9 +259,6 @@ struct ContentView: View {
             CollocationsScreen()
         case .collocationGroup(let group):
             CollocationGroupScreen(group: group, items: CollocationCatalog.all.filter { $0.group == group })
-        case .vocabularyReview:
-            VocabularyReviewScreen(dictionary: dictionaryRepository, library: libraryRepository,
-                                   progress: progressRepository, illustrations: illustrationRepository)
         case .speaking:
             SpeakingScreen(progress: progressRepository, ai: aiService, settings: settingsRepository,
                            dictionary: dictionaryRepository, library: libraryRepository, recorder: speechRecognizer)

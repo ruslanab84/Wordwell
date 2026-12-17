@@ -19,6 +19,9 @@ public enum WordwellColor {
     public static let border = ink.opacity(0.14)
     public static let privacy = adaptive(light: 0x4F7A4A, dark: 0xA6C69E)
     public static let lineArt = adaptive(light: 0x3A362E, dark: 0xE8DFCF)
+    public static let accent = adaptive(light: 0x355245, dark: 0xB1CDBA)
+    public static let onAccent = adaptive(light: 0xFFFCF4, dark: 0x1F352B)
+    public static let accentSurface = adaptive(light: 0xE2EBE1, dark: 0x34493D)
 
     // Specimen plates are illustrations with a fixed parchment palette in either appearance.
     public static let parchment = Color(red: 236 / 255, green: 217 / 255, blue: 175 / 255)

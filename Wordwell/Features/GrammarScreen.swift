@@ -228,64 +228,94 @@ private struct GrammarLessonScreen: View {
     private enum AIPhase: Equatable { case idle, loading, answer(String), unavailable, failed }
 
     var body: some View {
-        // Every way into a lesson ends here, so this one check gates the whole course past A1.
-        if lesson.isFree || PremiumAccess.shared.isPremium {
-            content
-        } else {
-            FeaturePage(title: lesson.title, subtitle: lesson.summary) {
-                levelBadge(for: lesson.cefr)
-                PremiumLockedCard(title: "This lesson is part of Verbalex Premium",
-                                  detail: "All A1 lessons are free. Premium unlocks every level.")
+        Group {
+            if lesson.isFree || PremiumAccess.shared.isPremium {
+                content
+            } else {
+                FeaturePage(title: lesson.title, subtitle: lesson.summary) {
+                    levelBadge(for: lesson.cefr)
+                    PremiumLockedCard(title: "This lesson is part of Verbalex Premium",
+                                      detail: "All A1 lessons are free. Premium unlocks every level.")
+                }
             }
         }
+        .background(WordwellColor.paper.ignoresSafeArea())
+        .navigationTitle("Lesson")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)
     }
 
     private var content: some View {
-        FeaturePage(title: lesson.title, subtitle: lesson.summary) {
-            levelBadge(for: lesson.cefr)
-
-            WordwellCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    GrammarPicture(diagram: lesson.diagram, caption: lesson.diagramCaption)
-                    Text(lesson.diagramCaption)
-                        .font(WordwellType.meta)
-                        .foregroundStyle(WordwellColor.secondaryText)
-                        .accessibilityHidden(true)
+        ScrollView {
+            VStack(alignment: .leading, spacing: WordwellLayout.sectionGap) {
+                VStack(alignment: .leading, spacing: 10) {
+                    levelBadge(for: lesson.cefr)
+                    Text(lesson.title)
+                        .font(WordwellType.display(38))
+                        .foregroundStyle(WordwellColor.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    WordwellBodyText(lesson.summary, secondary: true)
                 }
-            }
 
-            section("When to use it") { WordwellBodyText(lesson.use) }
-            section("How to form it") { WordwellBodyText(lesson.form) }
-            section("Examples") {
-                ForEach(lesson.examples.indices, id: \.self) { index in
-                    let example = lesson.examples[index]
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(example.sentence)
-                            .font(WordwellType.body.weight(.semibold))
-                            .foregroundStyle(WordwellColor.ink)
-                        Text(example.meaning)
-                            .font(WordwellType.meta)
-                            .foregroundStyle(WordwellColor.secondaryText)
+                WordwellCard {
+                    VStack(spacing: 8) {
+                        GrammarPicture(diagram: lesson.diagram, caption: lesson.diagramCaption)
+                        WordwellBodyText(lesson.diagramCaption, secondary: true)
+                            .multilineTextAlignment(.center)
+                            .accessibilityHidden(true)
                     }
-                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity)
+                }
+
+                section("Examples") {
+                    ForEach(lesson.examples.indices, id: \.self) { index in
+                        let example = lesson.examples[index]
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(example.sentence)
+                                .font(WordwellType.body.weight(.semibold))
+                                .foregroundStyle(WordwellColor.ink)
+                            Text(example.meaning)
+                                .font(WordwellType.meta)
+                                .foregroundStyle(WordwellColor.secondaryText)
+                        }
+                        .padding(.vertical, 4)
+                        if index < lesson.examples.count - 1 { Divider() }
+                    }
+                }
+                Divider()
+                section("How to form it") { WordwellBodyText(lesson.form) }
+                section("When to use it") { WordwellBodyText(lesson.use) }
+                WordwellCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Common mistake")
+                            .font(WordwellType.sectionLabel)
+                            .foregroundStyle(WordwellColor.secondaryText)
+                        GrammarMistakeView(mistake: lesson.mistake)
+                    }
+                }
+                related
+                AIGate { aiExplanation.task { await loadAIAccess() } }
+                if lesson.id == "phrasal-verbs" {
+                    PhrasalVerbGallery()
                 }
             }
-            WordwellCard {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Common mistake")
-                        .font(WordwellType.sectionLabel)
-                        .foregroundStyle(WordwellColor.secondaryText)
-                    GrammarMistakeView(mistake: lesson.mistake)
+            .padding(WordwellLayout.screenPadding)
+            .frame(maxWidth: 620, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !lesson.exercises.isEmpty {
+                NavigationLink(value: AppRoute.grammarPractice(id: lesson.id)) {
+                    Text("Practice this lesson").frame(maxWidth: .infinity)
                 }
-            }
-            GrammarPractice(lesson: lesson, settings: settings)
-            related
-            AIGate { aiExplanation.task { await loadAIAccess() } }
-            if lesson.id == "phrasal-verbs" {
-                PhrasalVerbGallery()
+                .buttonStyle(WordwellButtonStyle(.accent))
+                .padding(.horizontal, WordwellLayout.screenPadding)
+                .padding(.vertical, 12)
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity)
+                .background(WordwellColor.paper)
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
         .onDisappear { stopAI() }
     }
 
@@ -405,7 +435,7 @@ private struct GrammarLessonScreen: View {
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(WordwellType.sectionLabel)
+                .font(WordwellType.cardHeadline)
                 .foregroundStyle(WordwellColor.ink)
                 .accessibilityAddTraits(.isHeader)
             content()
@@ -523,24 +553,30 @@ private struct GrammarMistakeView: View {
     }
 }
 
-private struct GrammarPractice: View {
-    let lesson: GrammarLesson
+struct GrammarPracticeRoute: View {
+    let id: String
     let settings: any LearningSettingsRepository
 
-    private var items: [GrammarReviewItem] {
-        GrammarExercises.items(for: lesson.id).indices.map { GrammarReviewItem(lessonID: lesson.id, index: $0) }
-    }
-
     var body: some View {
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Practice")
-                    .font(WordwellType.sectionLabel)
-                    .foregroundStyle(WordwellColor.ink)
-                    .accessibilityAddTraits(.isHeader)
-                WordwellCard { GrammarQuiz(items: items, isReview: false, settings: settings) }
+        Group {
+            if let lesson = GrammarCatalog.all.first(where: { $0.id == id }), !lesson.exercises.isEmpty {
+                FeaturePage(title: lesson.title, subtitle: "Practice") {
+                    if lesson.isFree || PremiumAccess.shared.isPremium {
+                        let items = lesson.exercises.indices.map { GrammarReviewItem(lessonID: id, index: $0) }
+                        WordwellCard { GrammarQuiz(items: items, isReview: false, settings: settings) }
+                    } else {
+                        PremiumLockedCard(title: "These exercises are part of Verbalex Premium",
+                                          detail: "All A1 lessons are free. Premium unlocks every level.")
+                    }
+                }
+            } else {
+                ContentUnavailableView("Exercises unavailable", systemImage: "pencil.line")
             }
         }
+        .background(WordwellColor.paper.ignoresSafeArea())
+        .navigationTitle("Grammar practice")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)
     }
 }
 
@@ -762,11 +798,11 @@ private struct GrammarPicture: View {
             HStack(spacing: 0) {
                 marker(moment == .past || moment == .pastPeriod || moment == .pastToNow || moment == .repeated)
                 Rectangle()
-                    .fill(moment == .pastToNow ? WordwellColor.ink : WordwellColor.border)
+                    .fill(moment == .pastToNow ? WordwellColor.accent : WordwellColor.border)
                     .frame(height: moment == .pastToNow ? 5 : 2)
                     .overlay(alignment: .leading) {
                         if moment == .pastPeriod {
-                            Capsule().fill(WordwellColor.ink).frame(width: 36, height: 5)
+                            Capsule().fill(WordwellColor.accent).frame(width: 36, height: 5)
                         }
                     }
                 marker(moment == .now || moment == .pastToNow || moment == .repeated)
@@ -781,9 +817,9 @@ private struct GrammarPicture: View {
 
     private func marker(_ active: Bool) -> some View {
         Circle()
-            .fill(active ? WordwellColor.ink : WordwellColor.surface)
+            .fill(active ? WordwellColor.accent : WordwellColor.surface)
             .frame(width: 16, height: 16)
-            .overlay { Circle().strokeBorder(WordwellColor.ink, lineWidth: 1.5) }
+            .overlay { Circle().strokeBorder(WordwellColor.accent, lineWidth: 1.5) }
     }
 
     private var placePicture: some View {

@@ -10,6 +10,8 @@ struct DictionaryEntryScreen: View {
     let settings: any LearningSettingsRepository
     let illustrations: any IllustrationBindingRepository
     let player: PronunciationPlayer
+    let onSavedChange: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var phase: Phase = .loading
     @State private var isSaved = false
@@ -30,7 +32,7 @@ struct DictionaryEntryScreen: View {
 
     init(wordID: String, repository: any DictionaryRepository, library: any WordLibraryRepository,
          settings: any LearningSettingsRepository, illustrations: any IllustrationBindingRepository,
-         player: PronunciationPlayer, ai: any LearningAI) {
+         player: PronunciationPlayer, ai: any LearningAI, onSavedChange: @escaping () -> Void) {
         self.wordID = wordID
         self.repository = repository
         self.library = library
@@ -38,6 +40,7 @@ struct DictionaryEntryScreen: View {
         self.illustrations = illustrations
         self.player = player
         self.ai = ai
+        self.onSavedChange = onSavedChange
     }
 
     private enum Phase {
@@ -106,6 +109,18 @@ struct DictionaryEntryScreen: View {
         .background(WordwellColor.paper.ignoresSafeArea())
         .navigationTitle("Dictionary")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if case .loaded = phase {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(isSaved ? "Remove from My words" : "Save to My words",
+                           systemImage: isSaved ? "bookmark.fill" : "bookmark") {
+                        Task { await toggleSaved() }
+                    }
+                    .labelStyle(.iconOnly)
+                    .disabled(isSaving)
+                }
+            }
+        }
         .task(id: wordID) { await load() }
         .onDisappear { stopAI(); player.stop() }
         .sheet(isPresented: $showComparePicker) {
@@ -153,51 +168,22 @@ struct DictionaryEntryScreen: View {
         ScrollViewReader { scrollProxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: WordwellLayout.sectionGap) {
-                    if let illustration {
-                        BoundIllustration(binding: illustration)
-                            .frame(maxWidth: 342)
-                            .frame(maxWidth: .infinity)
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(entry.word)
-                            .font(WordwellType.headword)
-                            .foregroundStyle(WordwellColor.ink)
-                            .accessibilityAddTraits(.isHeader)
-
-                        HStack(spacing: 10) {
-                            Text(entry.partOfSpeech.rawValue)
-                                .italic()
-                            if let level = entry.cefrLevel {
-                                WordwellCEFRBadge(level: level.rawValue, band: band(for: level))
-                            }
-                        }
-                        .font(WordwellType.meta)
-                        .foregroundStyle(WordwellColor.secondaryText)
-
-                        if preferredVariant != .us { pronunciation("UK", ipa: entry.ipaUK, word: entry.word) }
-                        if preferredVariant != .uk { pronunciation("US", ipa: entry.ipaUS, word: entry.word) }
-                        if voiceUnavailable { WordwellBodyText("An English voice is unavailable on this device.", secondary: true) }
-                        Button {
-                            Task { await toggleSaved() }
-                        } label: {
-                            Label(isSaved ? "Saved to My words" : "Save to My words", systemImage: isSaved ? "bookmark.fill" : "bookmark")
-                        }
-                        .buttonStyle(WordwellButtonStyle(isSaved ? .secondary : .primary))
-                        .disabled(isSaving)
-                        .padding(.top, 8)
-                    }
+                    entryHeader(entry)
 
                     Divider()
 
                     VStack(alignment: .leading, spacing: WordwellLayout.sectionGap) {
-                        sectionTitle("Meanings")
+                        Text("Meanings")
+                            .font(WordwellType.cardHeadline)
+                            .foregroundStyle(WordwellColor.ink)
+                            .accessibilityAddTraits(.isHeader)
                         ForEach(entry.senses.indices, id: \.self) { index in
                             let sense = entry.senses[index]
                             HStack(alignment: .top, spacing: 14) {
-                                Text("\(index + 1).")
-                                    .font(WordwellType.cardHeadline)
-                                    .foregroundStyle(WordwellColor.secondaryText)
-                                    .frame(width: 28, alignment: .leading)
+                                Text("\(index + 1)")
+                                    .font(WordwellType.meta.monospacedDigit().weight(.semibold))
+                                    .foregroundStyle(WordwellColor.accent)
+                                    .padding(.top, 2)
                                 VStack(alignment: .leading, spacing: 8) {
                                     WordwellBodyText(sense.definition)
                                     if let register = sense.register {
@@ -261,7 +247,9 @@ struct DictionaryEntryScreen: View {
                 }
                 .padding(.horizontal, WordwellLayout.screenPadding)
                 .padding(.vertical, WordwellLayout.screenPadding)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: 620, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .top)
+                .textSelection(.enabled)
             }
             .onChange(of: aiPhase) { _, newPhase in
                 guard newPhase != .idle else { return }
@@ -270,6 +258,72 @@ struct DictionaryEntryScreen: View {
                 }
             }
         }
+    }
+
+    private func entryHeader(_ entry: WordEntry) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let illustration {
+                let artwork = BoundIllustration(binding: illustration, framed: true)
+                if artwork.isUnlocked && !dynamicTypeSize.isAccessibilitySize {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 16) {
+                            headword(entry).fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 0)
+                            artwork.frame(width: 112)
+                        }
+                        stackedHeader(entry, artwork: artwork)
+                    }
+                } else {
+                    stackedHeader(entry, artwork: artwork)
+                }
+            } else {
+                headword(entry)
+            }
+
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 10) { pronunciations(entry) }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 10) { pronunciations(entry) }
+            }
+            if voiceUnavailable {
+                WordwellBodyText("An English voice is unavailable on this device.", secondary: true)
+            }
+            if isSaved {
+                Label("Saved to My words", systemImage: "checkmark")
+                    .font(WordwellType.meta.weight(.semibold))
+                    .foregroundStyle(WordwellColor.accent)
+            }
+        }
+    }
+
+    private func stackedHeader(_ entry: WordEntry, artwork: BoundIllustration) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            headword(entry)
+            artwork.frame(maxWidth: artwork.isUnlocked ? 172 : 342)
+        }
+    }
+
+    private func headword(_ entry: WordEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(entry.word)
+                .font(WordwellType.display(44))
+                .foregroundStyle(WordwellColor.ink)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 10) {
+                Text(entry.partOfSpeech.rawValue).italic()
+                if let level = entry.cefrLevel {
+                    WordwellCEFRBadge(level: level.rawValue, band: band(for: level))
+                }
+            }
+            .font(WordwellType.meta)
+            .foregroundStyle(WordwellColor.secondaryText)
+        }
+    }
+
+    @ViewBuilder
+    private func pronunciations(_ entry: WordEntry) -> some View {
+        if preferredVariant != .us { pronunciation("UK", ipa: entry.ipaUK, word: entry.word) }
+        if preferredVariant != .uk { pronunciation("US", ipa: entry.ipaUS, word: entry.word) }
     }
 
     private func aiCoach(entry: WordEntry, sense: DefinitionSense) -> some View {
@@ -524,6 +578,7 @@ struct DictionaryEntryScreen: View {
     }
 
     private func toggleSaved() async {
+        guard !isSaving else { return }
         isSaving = true
         defer { isSaving = false }
         do {
@@ -533,20 +588,26 @@ struct DictionaryEntryScreen: View {
                 try await library.save(wordID: wordID)
             }
             isSaved.toggle()
+            onSavedChange()
         } catch {
             saveFailed = true
         }
     }
 
     private func pronunciation(_ variant: String, ipa: String?, word: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let ipa { Text("\(variant) /\(ipa)/").font(WordwellType.meta).foregroundStyle(WordwellColor.secondaryText) }
+        VStack(alignment: .leading, spacing: 5) {
             Button {
                 voiceUnavailable = !player.speak(word, variant: variant == "UK" ? .uk : .us)
             } label: {
-                Label("Play \(variant) pronunciation", systemImage: "speaker.wave.2")
+                Label(variant, systemImage: "speaker.wave.2")
             }
             .buttonStyle(WordwellButtonStyle(.secondary))
+            .accessibilityLabel(variant == "UK" ? "Play British pronunciation" : "Play American pronunciation")
+            if let ipa {
+                Text("/\(ipa)/")
+                    .font(WordwellType.meta)
+                    .foregroundStyle(WordwellColor.secondaryText)
+            }
         }
     }
 

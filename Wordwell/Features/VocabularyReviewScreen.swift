@@ -51,6 +51,13 @@ struct VocabularyReviewScreen: View {
         .background(WordwellColor.paper.ignoresSafeArea())
         .navigationTitle("Vocabulary review")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Close", systemImage: "xmark") { dismiss() }
+                    .labelStyle(.iconOnly)
+                    .disabled(isSaving)
+            }
+        }
         .task { await load() }
         .alert("Could not save review", isPresented: $saveFailed) {
             Button("OK", role: .cancel) {}
@@ -61,34 +68,37 @@ struct VocabularyReviewScreen: View {
 
     private func review(_ entry: WordEntry) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: WordwellLayout.sectionGap) {
-                Text("Word \(index + 1) of \(words.count)")
-                    .font(WordwellType.sectionLabel)
-                    .foregroundStyle(WordwellColor.secondaryText)
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Word \(index + 1) of \(words.count)")
+                        .font(WordwellType.meta.monospacedDigit())
+                        .foregroundStyle(WordwellColor.secondaryText)
+                    ProgressView(value: Double(index + 1), total: Double(words.count))
+                        .tint(WordwellColor.accent)
+                        .accessibilityHidden(true)
+                }
+
                 Text("Recall the meaning")
                     .font(WordwellType.screenTitle)
                     .foregroundStyle(WordwellColor.ink)
                     .accessibilityAddTraits(.isHeader)
 
                 WordwellCard {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack(alignment: .top) {
-                            Text(entry.word)
-                                .font(WordwellType.headword)
-                                .foregroundStyle(WordwellColor.ink)
-                            Spacer(minLength: 8)
-                            if let illustration = wordIllustrations[entry.id] {
-                                BoundIllustration(binding: illustration)
-                                    .frame(width: 80, height: 62)
-                            }
+                    VStack(spacing: 12) {
+                        if let illustration = wordIllustrations[entry.id] {
+                            BoundIllustration(binding: illustration, framed: true)
+                                .frame(width: 148)
                         }
+                        Text(entry.word)
+                            .font(WordwellType.headword)
+                            .foregroundStyle(WordwellColor.ink)
+                            .accessibilityAddTraits(.isHeader)
                         Text(entry.partOfSpeech.rawValue)
-                            .font(WordwellType.meta)
-                            .italic()
+                            .font(WordwellType.meta.italic())
                             .foregroundStyle(WordwellColor.secondaryText)
 
+                        Divider()
                         if revealed {
-                            Divider()
                             ForEach(entry.senses.prefix(2)) { sense in
                                 WordwellBodyText(sense.definition)
                                 if let example = sense.examples.first {
@@ -99,27 +109,68 @@ struct VocabularyReviewScreen: View {
                             WordwellBodyText("Think of a definition before revealing the answer.", secondary: true)
                         }
                     }
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
                 }
 
                 if revealed {
                     Text("How well did you remember it?")
-                        .font(WordwellType.sectionLabel)
-                        .foregroundStyle(WordwellColor.ink)
-                    HStack(spacing: 10) {
-                        Button("Again") { Task { await submit(1) } }
-                            .buttonStyle(WordwellButtonStyle(.secondary))
-                        Button("Got it") { Task { await submit(4) } }
-                            .buttonStyle(WordwellButtonStyle(.primary))
-                    }
-                    .disabled(isSaving)
-                } else {
-                    Button("Show meaning") { revealed = true }
-                        .buttonStyle(WordwellButtonStyle(.primary))
+                        .font(WordwellType.body)
+                        .foregroundStyle(WordwellColor.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
                 }
             }
             .padding(WordwellLayout.screenPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
         }
+        .id(entry.id)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            reviewActions
+                .padding(.horizontal, WordwellLayout.screenPadding)
+                .padding(.vertical, 12)
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity)
+                .background(WordwellColor.paper)
+        }
+    }
+
+    private var reviewActions: some View {
+        Group {
+            if revealed {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { ratingButtons }
+                    VStack(spacing: 8) { ratingButtons }
+                }
+            } else {
+                Button {
+                    revealed = true
+                } label: {
+                    Text("Show meaning").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(WordwellButtonStyle(.accent))
+            }
+        }
+        .disabled(isSaving)
+    }
+
+    @ViewBuilder
+    private var ratingButtons: some View {
+        Button { Task { await submit(1) } } label: {
+            Label("Again", systemImage: "arrow.uturn.backward")
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(WordwellButtonStyle(.secondary))
+
+        Button { Task { await submit(4) } } label: {
+            Label("Got it", systemImage: "checkmark")
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(WordwellButtonStyle(.accent))
     }
 
     private var completion: some View {
@@ -140,17 +191,9 @@ struct VocabularyReviewScreen: View {
         isLoading = true
         loadFailed = false
         do {
-            let saved = try await library.allSavedWords()
-            hasSavedWords = !saved.isEmpty
-            var due: [WordEntry] = []
-            for state in saved {
-                let mastery = try await progress.mastery(for: state.wordID)
-                guard (mastery?.nextReviewAt ?? .distantPast) <= .now else { continue }
-                if let entry = try await dictionary.entry(id: state.wordID), !entry.senses.isEmpty {
-                    due.append(entry)
-                }
-                if due.count == 10 { break }
-            }
+            let queue = try await VocabularyReviewQueue.load(dictionary: dictionary, library: library, progress: progress)
+            hasSavedWords = queue.hasSavedWords
+            let due = queue.words
             var bindings: [String: IllustrationBinding] = [:]
             for entry in due {
                 bindings[entry.id] = try? await illustrations.binding(
@@ -161,8 +204,11 @@ struct VocabularyReviewScreen: View {
             guard !Task.isCancelled else { return }
             // Charge the free session only when there is something to review.
             if !due.isEmpty && !sessionCharged {
+                guard PremiumAccess.shared.consume(.practice) else {
+                    dismiss()
+                    return
+                }
                 sessionCharged = true
-                PremiumAccess.shared.consume(.practice)
             }
             words = due
             wordIllustrations = bindings
@@ -192,5 +238,30 @@ struct VocabularyReviewScreen: View {
         } catch {
             saveFailed = true
         }
+    }
+}
+
+struct VocabularyReviewQueue {
+    let words: [WordEntry]
+    let hasSavedWords: Bool
+
+    static func load(
+        dictionary: any DictionaryRepository,
+        library: any WordLibraryRepository,
+        progress: any ProgressRepository
+    ) async throws -> Self {
+        let saved = try await library.allSavedWords()
+        let now = Date.now
+        var due: [WordEntry] = []
+        for state in saved {
+            try Task.checkCancellation()
+            let mastery = try await progress.mastery(for: state.wordID)
+            guard (mastery?.nextReviewAt ?? .distantPast) <= now else { continue }
+            if let entry = try await dictionary.entry(id: state.wordID), !entry.senses.isEmpty {
+                due.append(entry)
+            }
+            if due.count == 10 { break }
+        }
+        return Self(words: due, hasSavedWords: !saved.isEmpty)
     }
 }
